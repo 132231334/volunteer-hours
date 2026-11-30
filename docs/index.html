@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>志愿时长审核</title>
+    <script type="module" crossorigin src="./assets/index-DxHzdILw.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-zxtJYiSE.css">
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <p class="eyebrow">志愿汇导入前</p>
+        <h1>志愿时长审核</h1>
+        <p class="lead">导入部门交来的表，改掉每天超过 8 小时、缺少日期和编号不对的记录，再下载导入表和担保书。名单只留在这台电脑的浏览器里，不会上传。</p>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel" id="orgPanel">
+        <div class="panel-head">
+          <h2>担保组织</h2>
+          <p>这些资料写进担保书，保存在这台浏览器里。</p>
+        </div>
+        <div class="org-grid">
+          <label>组织名称<input id="orgName" autocomplete="organization" /></label>
+          <label>管理员姓名<input id="orgAdmin" autocomplete="name" /></label>
+          <label>联系电话<input id="orgPhone" autocomplete="tel" /></label>
+          <label>所在省市区<input id="orgRegion" /></label>
+          <label>担保日期<input id="orgDate" type="date" /></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>1. 导入表格</h2>
+          <p>可以是志愿汇模板，也可以是带姓名、志愿者编号、时长的表。日期能从补录原因里读出来。</p>
+        </div>
+        <div class="import-row">
+          <label class="file">
+            选择 Excel
+            <input id="file" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </label>
+          <button type="button" id="sample" class="ghost">填入示例</button>
+          <button type="button" id="clear" class="ghost">清空</button>
+        </div>
+        <p id="importError" class="banner error" hidden></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>2. 批量补日期和事由</h2>
+          <p>只填日期时，保留原来的活动描述，只把「春季学期」这类写法换成具体日期。对象和具体内容都填了，才会整句重写。</p>
+        </div>
+        <div class="batch-grid">
+          <label>开始日期<input id="batchStart" type="date" /></label>
+          <label>结束日期<input id="batchEnd" type="date" /></label>
+          <label>服务对象 / 领域<input id="batchPlace" placeholder="例如：实验中心管理员志愿活动" /></label>
+          <label>具体内容<input id="batchContent" placeholder="例如：认真值班、参加培训等任务" /></label>
+        </div>
+        <div class="import-row">
+          <button type="button" id="applyBatch">写入选中行</button>
+          <span id="batchHint" class="hint"></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="stats" id="stats"></div>
+        <div class="issues" id="issues"></div>
+        <div class="table-tools">
+          <label class="check"><input id="problemsOnly" type="checkbox" /> 只看有问题的行</label>
+          <button type="button" id="addRow" class="ghost">加一行</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><input id="checkAll" type="checkbox" aria-label="全选" /></th>
+                <th>序号</th>
+                <th>姓名</th>
+                <th>志愿者编号</th>
+                <th>时长</th>
+                <th>开始</th>
+                <th>结束</th>
+                <th>补录原因</th>
+                <th>审核</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="empty">还没有数据。先导入 Excel，或填入示例看审核怎么标错。</p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>3. 导出</h2>
+          <p>导入表是志愿汇用的 .xls。担保书里的人数、编号和总时长按当前表格生成。人数按志愿者编号去重，总时长把每一条相加。</p>
+        </div>
+        <div class="import-row">
+          <button type="button" id="saveXls">下载导入表</button>
+          <button type="button" id="saveDocx" class="secondary">下载担保书</button>
+          <button type="button" id="saveBoth" class="secondary">两个一起下载</button>
+          <button type="button" id="saveSplit" class="ghost">按活动拆开下载</button>
+        </div>
+        <p id="exportNote" class="hint"></p>
+        <article id="letter" class="letter" hidden></article>
+      </section>
+    </main>
+
+    <footer>
+      <p>把这个网页放到学院服务器，或在一台办公室电脑上打开后把地址发到工作群，大家用浏览器就能审自己的表。</p>
+    </footer>
+  </body>
+</html>
