@@ -10,7 +10,7 @@ function addLine(box, text, warn) {
 
 function hoursText(value) {
   const number = Math.round(Number(value) * 100) / 100;
-  return Number.isFinite(number) ? String(number) : "0";
+  return Number.isFinite(number) ? number.toFixed(2) : "0.00";
 }
 
 function fillCards(node, cards) {

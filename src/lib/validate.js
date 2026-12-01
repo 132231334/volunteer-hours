@@ -28,8 +28,7 @@ export function parseHours(value) {
 
 export function formatHours(n) {
   if (!Number.isFinite(n)) return "";
-  const rounded = roundHours(n);
-  return String(rounded);
+  return roundHours(n).toFixed(2);
 }
 
 function push(list, level, text) {

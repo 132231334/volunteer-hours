@@ -319,7 +319,12 @@ function textCell(value) {
 }
 
 function numberCell(value) {
-  return { t: "n", v: value, z: "0.##" };
+  return { t: "n", v: value, z: "0" };
+}
+
+function hoursCell(value) {
+  const rounded = Math.round(Number(value) * 100) / 100;
+  return { t: "n", v: Number.isFinite(rounded) ? rounded : 0, z: "0.00" };
 }
 
 function writeSheet(header, rows) {
@@ -345,11 +350,11 @@ export function buildLedgerXlsx(summary) {
     numberCell(index + 1),
     textCell(person.name),
     textCell(person.volunteerId),
-    numberCell(person.yearHours),
-    numberCell(person.sanxiaHours),
-    summary.periodReady ? numberCell(person.periodHours) : textCell(""),
-    numberCell(person.outsideHours),
-    numberCell(person.undatedHours),
+    hoursCell(person.yearHours),
+    hoursCell(person.sanxiaHours),
+    summary.periodReady ? hoursCell(person.periodHours) : textCell(""),
+    hoursCell(person.outsideHours),
+    hoursCell(person.undatedHours),
     numberCell(person.count),
     textCell(person.extraNames.join("、")),
   ]);
@@ -357,7 +362,7 @@ export function buildLedgerXlsx(summary) {
   const detailRows = summary.details.map((record) => [
     textCell(record.name),
     textCell(record.volunteerId),
-    numberCell(record.hours),
+    hoursCell(record.hours),
     textCell(record.start),
     textCell(record.end),
     textCell(KIND_LABEL[record.kind] || record.kind),

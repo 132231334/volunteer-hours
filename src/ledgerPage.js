@@ -1,4 +1,5 @@
 import { parseWorkbook } from "./lib/parseSheet.js";
+import { formatHours } from "./lib/validate.js";
 import {
   buildLedgerXlsx,
   fromSheetRows,
@@ -110,10 +111,10 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
     const cards = [
       ["记录", summary.totals.records, ""],
       ["志愿者", summary.totals.people, ""],
-      ["学年时长", summary.totals.yearHours, ""],
-      ["三下乡", summary.totals.sanxiaHours, ""],
-      ["所选时段", summary.periodReady ? summary.totals.periodHours : "—", ""],
-      ["未识别日期", summary.totals.undatedHours, summary.totals.undatedHours ? "warn" : ""],
+      ["学年时长", formatHours(summary.totals.yearHours), ""],
+      ["三下乡", formatHours(summary.totals.sanxiaHours), ""],
+      ["所选时段", summary.periodReady ? formatHours(summary.totals.periodHours) : "—", ""],
+      ["未识别日期", formatHours(summary.totals.undatedHours), summary.totals.undatedHours ? "warn" : ""],
     ];
     $("ledgerStats").innerHTML = cards
       .map(([label, value, cls]) => `<div class="stat ${cls}"><strong>${value}</strong><span>${label}</span></div>`)
@@ -130,11 +131,11 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
         index + 1,
         name,
         person.volunteerId,
-        person.yearHours,
-        person.sanxiaHours,
-        summary.periodReady ? person.periodHours : "—",
-        person.outsideHours,
-        person.undatedHours,
+        formatHours(person.yearHours),
+        formatHours(person.sanxiaHours),
+        summary.periodReady ? formatHours(person.periodHours) : "—",
+        formatHours(person.outsideHours),
+        formatHours(person.undatedHours),
         person.count,
       ];
       cells.forEach((value, column) => {

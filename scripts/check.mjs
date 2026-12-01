@@ -188,6 +188,7 @@ text = "\\n".join(par.text for par in doc.paragraphs)
 assert "12409.05" in text
 assert "黎悦等122位志愿者" in text
 assert "志愿汇" in text
+assert any(run.underline for par in doc.paragraphs for run in par.runs if run.text.strip())
 print("verified", sh.nrows)
 `,
   ],
