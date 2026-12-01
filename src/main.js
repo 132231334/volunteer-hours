@@ -1,43 +1,96 @@
 import "./style.css";
 import { todayIso, inclusiveDays, formatCn } from "./lib/dates.js";
-import { applyDatesToReason, buildReason } from "./lib/reason.js";
+import { applyDatesToReason, buildReason, exportedReason } from "./lib/reason.js";
 import { review, exportableRows, formatHours, groupByReason, parseHours, roundHours } from "./lib/validate.js";
-import { parseWorkbook } from "./lib/parseSheet.js";
+import { parseRoster, parseWorkbook } from "./lib/parseSheet.js";
 import { buildXls } from "./lib/xls.js";
 import { buildDocx, letterLines } from "./lib/docx.js";
-import { sampleRows } from "./lib/sample.js";
+import { sampleRoster, sampleRows } from "./lib/sample.js";
+import { bindLedger } from "./ledgerPage.js";
+import { adoptRecoveryHash, canRegister, currentEmail, pullDocs, pushDraft, pushLedger, pushOrg, pushRoster, sendPasswordReset, signIn, signOut, signUp, updatePassword } from "./lib/cloud.js";
+import { bindBoard } from "./boardPage.js";
+import { bindOrg } from "./orgPage.js";
+import { mergeRecords } from "./lib/ledger.js";
 import JSZip from "jszip";
 
 const ORG_KEY = "zyh-hours-org";
+const REMEMBER_KEY = "zyh-login-email";
+const ROSTER_KEY = "zyh-roster";
 const DEFAULT_ORG = {
   name: "中原工学院青总软件学院支队",
-  admin: "吴奇正",
-  phone: "13373944688",
+  admin: "",
+  phone: "",
   region: "河南省郑州市中原区",
   date: todayIso(),
 };
 
+const OFFICE_CONTACT = {
+  admin: "吴奇正",
+  phone: "13373944688",
+};
+
 const state = {
   rows: [],
+  roster: [],
+  rosterSource: "",
+  sheetSource: "",
   review: review([]),
   allowExport: false,
 };
 
+let cloudOn = false;
+let officeEmail = "";
+let suppressCloud = false;
+let draftTimer = 0;
+let orgTimer = 0;
+let authMode = "login";
+let resettingPassword = false;
+let currentView = "review";
+let returnView = "review";
+
 const $ = (id) => document.getElementById(id);
 
 function loadOrg() {
+  let saved = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(ORG_KEY) || "null");
-    return { ...DEFAULT_ORG, ...(saved || {}), date: saved?.date || todayIso() };
+    saved = JSON.parse(localStorage.getItem(ORG_KEY) || "null");
   } catch {
-    return { ...DEFAULT_ORG };
+    saved = null;
   }
+  const org = {
+    name: saved?.name || DEFAULT_ORG.name,
+    admin: saved?.admin || "",
+    phone: saved?.phone || "",
+    region: saved?.region || DEFAULT_ORG.region,
+    date: saved?.date || todayIso(),
+  };
+  if (!cloudOn && org.admin === OFFICE_CONTACT.admin && org.phone === OFFICE_CONTACT.phone) {
+    org.admin = "";
+    org.phone = "";
+    localStorage.setItem(ORG_KEY, JSON.stringify(org));
+  }
+  return org;
+}
+
+function hideOfficeContact() {
+  if ($("orgAdmin").value.trim() !== OFFICE_CONTACT.admin || $("orgPhone").value.trim() !== OFFICE_CONTACT.phone) return;
+  suppressCloud = true;
+  $("orgAdmin").value = "";
+  $("orgPhone").value = "";
+  localStorage.setItem(ORG_KEY, JSON.stringify(currentOrg()));
+  renderLetter();
+  suppressCloud = false;
 }
 
 function saveOrg() {
   const org = currentOrg();
   localStorage.setItem(ORG_KEY, JSON.stringify(org));
   renderLetter();
+  if (!cloudOn || suppressCloud) return;
+  clearTimeout(orgTimer);
+  orgTimer = setTimeout(() => {
+    pushOrg(currentOrg()).catch(showCloudError);
+  }, 600);
 }
 
 function currentOrg() {
@@ -99,21 +152,23 @@ function statusText(row, issues) {
     const days = inclusiveDays(dates.start, dates.end);
     if (days) summary = `日均 ${(parsedHours / days).toFixed(2)} 小时，最多 ${formatHours(days * 8)} 小时`;
   }
-  const error = issues.find((item) => item.level === "error");
-  const warn = issues.find((item) => item.level === "warn");
-  if (error) return { cls: "bad", text: error.text };
-  if (warn) return { cls: "mid", text: warn.text };
+  const errors = issues.filter((item) => item.level === "error");
+  const warns = issues.filter((item) => item.level === "warn");
+  if (errors.length) return { cls: "bad", text: errors.map((item) => item.text).join("；") };
+  if (warns.length) return { cls: "mid", text: warns.map((item) => item.text).join("；") };
   return { cls: "ok", text: summary || "可以通过" };
 }
 
 function render() {
-  state.review = review(state.rows);
+  state.review = review(state.rows, state.roster);
   renderStats();
   renderIssues();
   renderRows();
   renderLetter();
+  renderRosterStatus();
   $("empty").hidden = state.rows.length > 0;
   $("batchHint").textContent = selectedRows().length === state.rows.length ? `未勾选时写入全部 ${state.rows.length} 行` : `写入勾选的 ${selectedRows().length} 行`;
+  scheduleDraft();
 }
 
 function renderStats() {
@@ -137,7 +192,10 @@ function renderIssues() {
   state.review.issues.forEach((list, index) => {
     list.forEach((item) => items.push({ index, item }));
   });
+  items.sort((left, right) => Number(isRosterIssue(right.item)) - Number(isRosterIssue(left.item)));
   items.slice(0, 8).forEach(({ index, item }) => {
+    const line = document.createElement("div");
+    line.className = "issue-line";
     const button = document.createElement("button");
     button.type = "button";
     button.className = `issue${item.level === "warn" ? " warn" : ""}`;
@@ -147,7 +205,9 @@ function renderIssues() {
       row?.scrollIntoView({ block: "center", behavior: "smooth" });
       row?.querySelector("input, textarea")?.focus();
     });
-    box.appendChild(button);
+    line.appendChild(button);
+    appendFixes(line, index, [item]);
+    box.appendChild(line);
   });
   if (items.length > 8) {
     const more = document.createElement("p");
@@ -179,10 +239,70 @@ function renderRows() {
       <td><input class="date" data-k="start" type="date" value="${escapeAttr(row.start)}" /></td>
       <td><input class="date" data-k="end" type="date" value="${escapeAttr(row.end)}" /></td>
       <td><textarea data-k="reason">${escapeText(shownReason(row))}</textarea></td>
-      <td class="status"><div class="${status.cls}">${escapeText(status.text)}</div></td>
+      <td class="status"></td>
       <td><button type="button" class="ghost icon-btn" data-k="delete">删除</button></td>`;
+    paintStatus(tr.querySelector(".status"), index);
     body.appendChild(tr);
   });
+}
+
+function isRosterIssue(item) {
+  return /组织名单|身份证号|志愿汇名单|名单里|名单上/.test(item.text);
+}
+
+function paintStatus(cell, index) {
+  const issues = state.review.issues[index] || [];
+  const status = statusText(state.rows[index], issues);
+  cell.innerHTML = "";
+  const text = document.createElement("div");
+  text.className = status.cls;
+  text.textContent = status.text;
+  cell.appendChild(text);
+  appendFixes(cell, index, issues);
+}
+
+function appendFixes(parent, index, issues) {
+  const seen = new Set();
+  issues.forEach((item) => {
+    (item.fixes || []).forEach((fix) => {
+      const key = `${fix.label}|${fix.name || ""}|${fix.volunteerId || ""}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ghost icon-btn fix";
+      button.textContent = fix.label;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        applyFix(index, fix);
+      });
+      parent.appendChild(button);
+    });
+  });
+}
+
+function applyFix(index, fix) {
+  const row = state.rows[index];
+  if (!row) return;
+  if (fix.name) row.name = fix.name;
+  if (fix.volunteerId) {
+    row.volunteerId = fix.volunteerId;
+    row.numericId = false;
+  }
+  state.allowExport = false;
+  render();
+}
+
+function renderRosterStatus() {
+  const status = $("rosterStatus");
+  if (!status) return;
+  if (state.rosterSource === "file") {
+    status.textContent = `已载入志愿汇名单 ${state.roster.length} 人。姓名和编号按这份名单核对。`;
+  } else if (state.rosterSource === "sample") {
+    status.textContent = `正在用 ${state.roster.length} 人的示例名单。正式审核前请导入志愿汇导出的全体成员表。`;
+  } else {
+    status.textContent = "还没有组织名单。导入后才能查出写错编号、填成身份证号，以及没加入组织的同学。";
+  }
 }
 
 function shownReason(row) {
@@ -248,18 +368,17 @@ function updateRowFromInput(index, key, target) {
     if (area && document.activeElement !== area) area.value = row.reason;
   }
   if (key === "reason") row.reasonMode = "custom";
+  if (state.sheetSource !== "sample") state.sheetSource = "file";
   state.allowExport = false;
-  state.review = review(state.rows);
+  scheduleDraft();
+  state.review = review(state.rows, state.roster);
   const issues = state.review.issues[index];
   const tr = document.querySelector(`tr[data-i="${index}"]`);
   if (tr) {
     const hasError = issues.some((item) => item.level === "error");
     const hasWarn = issues.some((item) => item.level === "warn");
     tr.className = hasError ? "row-error" : hasWarn ? "row-warn" : "";
-    const status = statusText(row, issues);
-    const cell = tr.querySelector(".status div");
-    cell.className = status.cls;
-    cell.textContent = status.text;
+    paintStatus(tr.querySelector(".status"), index);
   }
   renderStats();
   renderIssues();
@@ -319,6 +438,7 @@ function bind() {
     $("importError").textContent = parsed.error || "";
     if (parsed.rows.length) {
       state.rows = parsed.rows.map((row) => ({ ...blankRow(), ...row }));
+      state.sheetSource = "file";
       state.allowExport = false;
       render();
     }
@@ -326,19 +446,54 @@ function bind() {
 
   $("sample").addEventListener("click", () => {
     state.rows = sampleRows().map((row) => ({ ...blankRow(), ...row }));
+    state.sheetSource = "sample";
+    if (state.rosterSource !== "file") {
+      state.roster = sampleRoster();
+      state.rosterSource = "sample";
+    }
     state.allowExport = false;
     $("importError").hidden = true;
     render();
   });
 
+  $("rosterFile").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const parsed = parseRoster(await file.arrayBuffer());
+    $("rosterError").hidden = !parsed.error;
+    $("rosterError").textContent = parsed.error || "";
+    if (parsed.people.length) {
+      state.roster = parsed.people;
+      state.rosterSource = "file";
+      try {
+        localStorage.setItem(ROSTER_KEY, JSON.stringify(parsed.people));
+      } catch {
+        $("rosterError").hidden = false;
+        $("rosterError").textContent = "名单已用于本次核对，但这台浏览器存不下这么多人。登录后会改存到云端。";
+      }
+      if (cloudOn) pushRoster(parsed.people).catch(showCloudError);
+      state.allowExport = false;
+      render();
+    }
+  });
+
+  $("clearRoster").addEventListener("click", () => {
+    clearSavedRoster();
+    $("rosterError").hidden = true;
+  });
+
   $("clear").addEventListener("click", () => {
+    const wasFile = state.sheetSource === "file";
     state.rows = [];
+    state.sheetSource = wasFile ? "file" : "";
     state.allowExport = false;
     render();
   });
 
   $("addRow").addEventListener("click", () => {
     state.rows.push(blankRow());
+    if (state.sheetSource !== "sample") state.sheetSource = "file";
     render();
   });
 
@@ -402,6 +557,7 @@ function bind() {
   $("saveXls").addEventListener("click", () => {
     if (!state.rows.length || !guardExport()) return;
     saveXls(state.rows, "志愿者荣誉时数导入表.xls");
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
   });
   $("saveDocx").addEventListener("click", async () => {
     if (!state.rows.length || !guardExport()) return;
@@ -411,6 +567,7 @@ function bind() {
     if (!state.rows.length || !guardExport()) return;
     await saveXls(state.rows, "志愿者荣誉时数导入表.xls");
     await saveDocx(state.rows, "组织添加荣誉时数担保书.docx");
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
   });
   $("saveSplit").addEventListener("click", async () => {
     if (!state.rows.length || !guardExport()) return;
@@ -432,8 +589,436 @@ function bind() {
       zip.file(`${label}-担保书.docx`, await buildDocx(org, exportableRows(raw)));
     }
     download(await zip.generateAsync({ type: "uint8array" }), "按活动拆分的导入表和担保书.zip", "application/zip");
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
   });
 }
 
+function rowsForLedger(rows) {
+  return rows.map((row) => ({
+    name: row.name,
+    volunteerId: row.volunteerId,
+    numericId: row.numericId,
+    hours: row.hours,
+    reason: exportedReason(row),
+    start: row.start,
+    end: row.end,
+  }));
+}
+
+function noteLedger(text) {
+  if (!text) return;
+  const note = $("exportNote");
+  note.textContent = note.textContent ? `${note.textContent} ${text}` : text;
+}
+
+function loadRoster() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ROSTER_KEY) || "null");
+    if (Array.isArray(saved) && saved.length) {
+      state.roster = saved;
+      state.rosterSource = "file";
+    }
+  } catch {
+    state.roster = [];
+    state.rosterSource = "";
+  }
+}
+
+const VIEW_COPY = {
+  review: {
+    eyebrow: "导入前审核",
+    title: "导入审核 · 志愿时长",
+    lead: "导入部门交来的表，改掉每天超过 8 小时、缺少日期、姓名和志愿者编号对不上的记录，再下载导入表和担保书。不登录也能用，数据留在这台浏览器；登录后会存到云端。",
+  },
+  ledger: {
+    eyebrow: "学年统计",
+    title: "学年汇总 · 志愿时长",
+    lead: "按志愿者编号加总。学年时长和三下乡分开，也可以看某一段时间新增了多少。游客只存在这台浏览器，登录后办公室共用一份。",
+  },
+  board: {
+    eyebrow: "数据面板",
+    title: "数据面板 · 志愿时长",
+    lead: "看每个人已经录入的时长，并标出当前审核表里已经加过的记录，以及台账中时长相同、日期重叠的条目。",
+  },
+  login: {
+    eyebrow: "账号",
+    title: "登录 · 志愿时长",
+    lead: "登录或注册后，审核表、名单和学年台账存在云端。不登录也可以继续使用，只是换电脑要重新准备数据。",
+  },
+  org: {
+    eyebrow: "组织管理",
+    title: "组织管理 · 志愿时长",
+    lead: "添加管理员和学生名单。",
+  },
+};
+
+function showView(name) {
+  const view = VIEW_COPY[name] ? name : "review";
+  currentView = view;
+  document.querySelectorAll(".view").forEach((node) => {
+    node.hidden = node.id !== `view-${view}`;
+  });
+  document.querySelectorAll(".nav-item").forEach((button) => {
+    const on = button.dataset.view === view;
+    if (on) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+  $("pageTitle").textContent = VIEW_COPY[view].title.replace(" · 志愿时长", "");
+  document.querySelector(".top").hidden = view === "login";
+  document.querySelector("footer").hidden = view === "login";
+  document.querySelector(".workspace").classList.toggle("login-scene", view === "login");
+  document.title = VIEW_COPY[view].title;
+  if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
+  if (view === "board") board.render();
+  if (view === "org") {
+    try {
+      org.render();
+    } catch (error) {
+      $("memberStatus").textContent = error.message;
+    }
+  }
+}
+
+function slimRows() {
+  return state.rows.map((row) => ({
+    name: row.name,
+    volunteerId: row.volunteerId,
+    numericId: row.numericId,
+    hours: row.hours,
+    start: row.start,
+    end: row.end,
+    place: row.place,
+    content: row.content,
+    reason: row.reason,
+    reasonMode: row.reasonMode,
+    checked: false,
+  }));
+}
+
+function showCloudError() {
+  $("navStatus").textContent = "云端这次没有保存成功。这台浏览器里还有一份。";
+}
+
+function scheduleDraft() {
+  if (!cloudOn || suppressCloud || state.sheetSource !== "file") return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    pushDraft(slimRows()).catch(showCloudError);
+  }, 700);
+}
+
+function paintAuthMode() {
+  const register = authMode === "register";
+  $("confirmWrap").hidden = !register;
+  $("modeRegister").hidden = register;
+  $("modeLogin").hidden = !register;
+  $("rememberWrap").hidden = register;
+  $("forgotPassword").hidden = register;
+  $("loginHeading").textContent = register ? "欢迎注册" : "欢迎登录";
+  $("authSlogan").textContent = "奉献、友爱、互助、进步";
+  $("loginSubmit").textContent = register ? "注册" : "登录";
+  $("loginPassword").autocomplete = register ? "new-password" : "current-password";
+  $("authLead").hidden = !register;
+  $("authLead").textContent = register
+    ? "只有组织管理里已经添加的邮箱可以注册。密码至少 6 位。注册后打开邮箱里的验证信，再回来登录。"
+    : "";
+}
+
+function rememberEmail(email) {
+  if ($("rememberAccount").checked) localStorage.setItem(REMEMBER_KEY, email);
+  else localStorage.removeItem(REMEMBER_KEY);
+}
+
+function paintAccount(email) {
+  officeEmail = email || "";
+  cloudOn = Boolean(email);
+  $("navMode").textContent = email ? email : "游客模式";
+  $("navLogin").hidden = cloudOn;
+  $("navLogout").hidden = !cloudOn;
+  $("navOrg").hidden = !cloudOn;
+  if (!cloudOn && currentView === "org") showView("review");
+  $("loginForm").hidden = cloudOn || resettingPassword;
+  $("newPasswordForm").hidden = !resettingPassword;
+  $("loggedBox").hidden = !cloudOn || resettingPassword;
+  $("loggedText").textContent = email ? `已登录 ${email}。审核表、名单和学年台账会跟着这个账号走。` : "";
+  if (!email) {
+    $("navStatus").textContent = "";
+    hideOfficeContact();
+  }
+}
+
+function applyOrg(org) {
+  suppressCloud = true;
+  $("orgName").value = org.name || DEFAULT_ORG.name;
+  $("orgAdmin").value = org.admin || DEFAULT_ORG.admin;
+  $("orgPhone").value = org.phone || DEFAULT_ORG.phone;
+  $("orgRegion").value = org.region || DEFAULT_ORG.region;
+  $("orgDate").value = org.date || todayIso();
+  localStorage.setItem(ORG_KEY, JSON.stringify(currentOrg()));
+  renderLetter();
+  suppressCloud = false;
+}
+
+function applyDraft(rows) {
+  suppressCloud = true;
+  state.rows = rows.map((row) => ({ ...blankRow(), ...row, checked: false }));
+  state.sheetSource = state.rows.length ? "file" : "";
+  state.allowExport = false;
+  render();
+  suppressCloud = false;
+}
+
+function applyRoster(people) {
+  state.roster = people;
+  state.rosterSource = people.length ? "file" : "";
+  if (people.length) localStorage.setItem(ROSTER_KEY, JSON.stringify(people));
+  else localStorage.removeItem(ROSTER_KEY);
+  render();
+}
+
+function saveRoster(people) {
+  applyRoster(people);
+  if (cloudOn) pushRoster(people, { replace: true }).catch(showCloudError);
+  if (currentView === "board") board.render();
+}
+
+function clearSavedRoster() {
+  saveRoster([]);
+  state.allowExport = false;
+}
+
+async function syncFromCloud() {
+  const docs = await pullDocs();
+  const localLedger = ledger.getRecords();
+  if (docs.ledger == null) {
+    if (localLedger.length) await pushLedger(localLedger, { replace: true });
+  } else {
+    const merged = mergeRecords(docs.ledger, localLedger).records;
+    ledger.replaceFromCloud(merged);
+    if (merged.length !== docs.ledger.length) await pushLedger(merged, { replace: true });
+  }
+
+  const localRoster = state.rosterSource === "file" ? state.roster : [];
+  if (docs.roster == null) {
+    if (localRoster.length) await pushRoster(localRoster, { replace: true });
+  } else {
+    const byId = new Map();
+    docs.roster.forEach((person) => byId.set(person.volunteerId, person));
+    localRoster.forEach((person) => byId.set(person.volunteerId, { name: person.name, volunteerId: person.volunteerId }));
+    const union = [...byId.values()];
+    applyRoster(union);
+    if (union.length !== docs.roster.length) await pushRoster(union, { replace: true });
+  }
+
+  const local = currentOrg();
+  const remote = docs.org && typeof docs.org === "object" ? docs.org : {};
+  const merged = {
+    name: local.name || remote.name || DEFAULT_ORG.name,
+    region: local.region || remote.region || DEFAULT_ORG.region,
+    date: local.date || remote.date || todayIso(),
+    admin: local.admin || remote.admin || OFFICE_CONTACT.admin,
+    phone: local.phone || remote.phone || OFFICE_CONTACT.phone,
+  };
+  applyOrg(merged);
+  await pushOrg(merged);
+
+  if (state.sheetSource === "file") await pushDraft(slimRows());
+  else if (docs.draft?.length) applyDraft(docs.draft);
+}
+
+async function enterOffice(email) {
+  $("loginPassword").value = "";
+  $("loginPassword2").value = "";
+  paintAccount(email);
+  $("navStatus").textContent = "正在同步云端…";
+  await syncFromCloud();
+  $("navStatus").textContent = "";
+  paintAccount(email);
+  if (currentView === "board") board.render();
+  if (currentView === "org") org.render();
+  showView(returnView === "login" ? "review" : returnView);
+}
+
+function bindAccount() {
+  $("modeLogin").addEventListener("click", () => {
+    authMode = "login";
+    paintAuthMode();
+  });
+  $("modeRegister").addEventListener("click", () => {
+    authMode = "register";
+    paintAuthMode();
+  });
+  $("continueGuest").addEventListener("click", () => showView(returnView === "login" ? "review" : returnView));
+  $("backToWork").addEventListener("click", () => showView(returnView === "login" ? "review" : returnView));
+  $("loginForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = $("loginPassword").value;
+    if (authMode === "register") {
+      if (password.length < 6) {
+        $("accountStatus").textContent = "密码至少要 6 位。";
+        return;
+      }
+      if (password !== $("loginPassword2").value) {
+        $("accountStatus").textContent = "两次输入的密码不一致。";
+        return;
+      }
+    }
+    $("loginSubmit").disabled = true;
+    $("accountStatus").textContent = authMode === "register" ? "正在注册…" : "正在登录…";
+    try {
+      if (authMode === "register") {
+        const allowed = await canRegister($("loginEmail").value);
+        if (!allowed) {
+          $("accountStatus").textContent = "这个邮箱还不是管理员。请让现有管理员先在「组织管理」里添加。";
+          return;
+        }
+        const result = await signUp($("loginEmail").value, password);
+        if (!result.session) {
+          authMode = "login";
+          paintAuthMode();
+          $("accountStatus").textContent = "注册成功。请到邮箱打开验证信，然后再登录。";
+          return;
+        }
+        rememberEmail(result.email);
+        await enterOffice(result.email);
+        return;
+      }
+      const email = await signIn($("loginEmail").value, password);
+      rememberEmail(email);
+      await enterOffice(email);
+    } catch (error) {
+      $("accountStatus").textContent = error.message || "没有成功，请再试一次。";
+    } finally {
+      $("loginSubmit").disabled = false;
+    }
+  });
+  async function logout() {
+    await signOut();
+    paintAccount("");
+    $("accountStatus").textContent = "已退出。这台浏览器里的数据还在，云端要重新登录才能同步。";
+    if (currentView === "board") board.render();
+    if (currentView === "org") org.render();
+  }
+  $("forgotPassword").addEventListener("click", async () => {
+    const email = $("loginEmail").value.trim();
+    if (!email) {
+      $("accountStatus").textContent = "先填写账号，再发送重置邮件。";
+      return;
+    }
+    $("forgotPassword").disabled = true;
+    $("accountStatus").textContent = "正在发送重置邮件…";
+    try {
+      await sendPasswordReset(email);
+      $("accountStatus").textContent = "重置链接已发到这个邮箱。打开邮件后，回到这里设置新密码。";
+    } catch (error) {
+      $("accountStatus").textContent = error.message || "重置邮件没有发出，请再试一次。";
+    } finally {
+      $("forgotPassword").disabled = false;
+    }
+  });
+  $("newPasswordForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const password = $("newPassword").value;
+    if (password.length < 6) {
+      $("resetStatus").textContent = "密码至少要 6 位。";
+      return;
+    }
+    if (password !== $("newPassword2").value) {
+      $("resetStatus").textContent = "两次输入的密码不一致。";
+      return;
+    }
+    $("savePassword").disabled = true;
+    $("resetStatus").textContent = "正在保存…";
+    try {
+      await updatePassword(password);
+      const email = await currentEmail();
+      resettingPassword = false;
+      $("newPassword").value = "";
+      $("newPassword2").value = "";
+      rememberEmail(email);
+      await enterOffice(email);
+    } catch (error) {
+      $("resetStatus").textContent = error.message || "新密码没有保存，请再试一次。";
+    } finally {
+      $("savePassword").disabled = false;
+    }
+  });
+  $("logout").addEventListener("click", logout);
+  $("navLogout").addEventListener("click", logout);
+  const savedEmail = localStorage.getItem(REMEMBER_KEY) || "";
+  if (savedEmail) $("loginEmail").value = savedEmail;
+  paintAuthMode();
+}
+
+async function bootCloud(recoveryReady) {
+  if (recoveryReady) {
+    try {
+      resettingPassword = await recoveryReady;
+      if (resettingPassword) {
+        showView("login");
+        $("loginHeading").textContent = "设置新密码";
+        $("authSlogan").textContent = "为这个账号设置一个新密码。";
+        paintAccount(await currentEmail());
+        return;
+      }
+    } catch (error) {
+      showView("login");
+      $("accountStatus").textContent = error.message || "这个重置链接已经失效，请重新发送。";
+      return;
+    }
+  }
+  try {
+    const email = await currentEmail();
+    paintAccount(email);
+    if (!email) return;
+    await syncFromCloud();
+    paintAccount(email);
+  } catch {
+    $("accountStatus").textContent = "云端这次没有连上。这台浏览器里的数据还能用，稍后再登录。";
+  }
+}
+
+loadRoster();
+const org = bindOrg({
+  cloudOn: () => cloudOn,
+  currentEmail: () => officeEmail,
+  getRoster: () => (state.rosterSource === "file" ? state.roster : []),
+  saveRoster,
+  clearRoster: clearSavedRoster,
+});
+const board = bindBoard({
+  getReviewRows: () => (state.sheetSource === "sample" ? [] : state.rows),
+  getLedger: () => ledger.getRecords(),
+  getRosterCount: () => (state.rosterSource === "file" ? state.roster.length : 0),
+  cloudOn: () => cloudOn,
+});
+const ledger = bindLedger({
+  getReviewRows: () => state.rows,
+  onPersist: (records, options) => {
+    if (!cloudOn) return;
+    pushLedger(records, options).then((merged) => {
+      if (merged.length !== records.length) ledger.replaceFromCloud(merged);
+      if (currentView === "board") board.render();
+    }).catch(showCloudError);
+  },
+  cloudNote: () => (cloudOn ? "云端也记下了，换电脑登录后还能看到。" : "先记在这台浏览器。登录后会同步到云端。"),
+  getActor: () => officeEmail || "游客",
+});
 bind();
+bindAccount();
+document.querySelectorAll(".nav-item").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!button.dataset.view) return;
+    if (button.dataset.view === "login" && currentView !== "login") returnView = currentView;
+    showView(button.dataset.view);
+  });
+});
+window.addEventListener("hashchange", () => {
+  if (location.hash.includes("type=recovery")) return;
+  showView(location.hash.slice(1));
+});
+const openingRecovery = location.hash.includes("type=recovery");
+const recoveryReady = openingRecovery ? adoptRecoveryHash() : null;
+showView(openingRecovery ? "login" : (location.hash.slice(1) || "review"));
 render();
+bootCloud(recoveryReady);

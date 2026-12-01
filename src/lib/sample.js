@@ -1,3 +1,11 @@
+export function sampleRoster() {
+  return [
+    { name: "志小汇", volunteerId: "000000000000000001" },
+    { name: "周宁", volunteerId: "000000000000000002" },
+    { name: "陈晨", volunteerId: "000000000000000009" },
+  ];
+}
+
 export function sampleRows() {
   return [
     {
@@ -50,7 +58,7 @@ export function sampleRows() {
     },
     {
       name: "林可",
-      volunteerId: "000000000000000004",
+      volunteerId: "410102200503151232",
       numericId: false,
       hours: "20",
       start: "2026-10-14",

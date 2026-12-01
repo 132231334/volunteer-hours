@@ -8,6 +8,7 @@ import {
   parseDatesFromText,
 } from "./dates.js";
 import { exportedReason, reasonRemainder } from "./reason.js";
+import { indexRoster, rosterIssues } from "./roster.js";
 
 export function roundHours(n) {
   return Math.round(n * 100) / 100;
@@ -115,8 +116,9 @@ function rowIssues(row) {
   return issues;
 }
 
-export function review(rows) {
-  const issues = rows.map((row) => rowIssues(row));
+export function review(rows, rosterPeople = []) {
+  const roster = indexRoster(rosterPeople);
+  const issues = rows.map((row) => [...rowIssues(row), ...rosterIssues(row, roster)]);
   const byId = new Map();
   rows.forEach((row, index) => {
     const id = String(row.volunteerId || "").trim();

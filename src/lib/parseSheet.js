@@ -146,3 +146,74 @@ export function parseWorkbook(input) {
   if (!rows.length) return { rows: [], error: "表头下面没有数据。" };
   return { rows, error: "" };
 }
+
+function sheetGrid(sheet) {
+  if (!sheet || !sheet["!ref"]) return [];
+  const range = XLSX.utils.decode_range(sheet["!ref"]);
+  const grid = [];
+  for (let r = range.s.r; r <= range.e.r; r += 1) {
+    const row = [];
+    for (let c = range.s.c; c <= range.e.c; c += 1) {
+      row.push(sheet[XLSX.utils.encode_cell({ r, c })] || null);
+    }
+    grid.push(row);
+  }
+  return grid;
+}
+
+function findRosterHeader(texts) {
+  const usable = texts.map((text) => {
+    const cleaned = norm(text);
+    return cleaned.includes("身份证") ? "" : cleaned;
+  });
+  const nameAliases = ["志愿者姓名", "真实姓名", "姓名", "名字"];
+  const idAliases = ["志愿者编号", "志愿编号", "志愿者号", "编号"];
+  const name = usable.findIndex((text) => nameAliases.some((alias) => text.includes(norm(alias))));
+  const id = usable.findIndex((text, index) => index !== name && idAliases.some((alias) => text.includes(norm(alias))));
+  if (name < 0 || id < 0) return null;
+  return { name, id };
+}
+
+export function parseRoster(input) {
+  const data = input instanceof ArrayBuffer ? new Uint8Array(input) : input;
+  const workbook = XLSX.read(data, { type: "array", cellDates: false });
+  const people = [];
+  const seen = new Set();
+  let numeric = 0;
+
+  workbook.SheetNames.forEach((sheetName) => {
+    const grid = sheetGrid(workbook.Sheets[sheetName]);
+    let header = null;
+    let headerIdx = -1;
+    for (let r = 0; r < Math.min(grid.length, 30); r += 1) {
+      header = findRosterHeader(grid[r].map(cellText));
+      if (header) {
+        headerIdx = r;
+        break;
+      }
+    }
+    if (!header) return;
+    for (let r = headerIdx + 1; r < grid.length; r += 1) {
+      const name = cellText(grid[r][header.name]);
+      const idInfo = readId(grid[r][header.id]);
+      if (!name && !idInfo.id) continue;
+      if (idInfo.numeric) {
+        numeric += 1;
+        continue;
+      }
+      const volunteerId = idInfo.id.replace(/\s+/g, "");
+      if (!name || !/^\d{18}$/.test(volunteerId) || seen.has(volunteerId)) continue;
+      seen.add(volunteerId);
+      people.push({ name, volunteerId });
+    }
+  });
+
+  if (!people.length) {
+    const why = numeric
+      ? `有 ${numeric} 个编号被 Excel 存成了数字，18 位已经不准。请把编号列设成文本后重新导出。`
+      : "没有找到同时带「姓名」和「志愿者编号」的名单。";
+    return { people: [], error: why, numeric };
+  }
+  const error = numeric ? `已读入 ${people.length} 人。另有 ${numeric} 个编号因被存成数字而跳过，请把该列设成文本后重新导出。` : "";
+  return { people, error, numeric };
+}

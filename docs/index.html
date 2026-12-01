@@ -3,24 +3,84 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>志愿时长审核</title>
-    <script type="module" crossorigin src="./assets/index-DxHzdILw.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-zxtJYiSE.css">
+    <title>志愿时长</title>
+    <script type="module" crossorigin src="./assets/index-CK7sn--0.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CfJmBAAA.css">
   </head>
   <body>
-    <header class="top">
-      <div>
-        <p class="eyebrow">志愿汇导入前</p>
-        <h1>志愿时长审核</h1>
-        <p class="lead">导入部门交来的表，改掉每天超过 8 小时、缺少日期和编号不对的记录，再下载导入表和担保书。名单只留在这台电脑的浏览器里，不会上传。</p>
+    <div class="shell">
+    <aside class="side">
+      <div class="side-brand">
+        <span class="side-mark" aria-hidden="true">志</span>
+        <div>
+          <strong>志愿时长</strong>
+          <span>导入与汇总</span>
+        </div>
       </div>
+      <nav class="nav" aria-label="功能">
+        <div class="nav-main">
+          <button type="button" class="nav-item" data-view="review" aria-current="page"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm7 1.5V9h4.5M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>导入审核</button>
+          <button type="button" class="nav-item" data-view="ledger"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 16v-4M12 16V8M16 16v-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>学年汇总</button>
+          <button type="button" class="nav-item" data-view="board"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 19c.6-2.4 2.6-4 5-4s4.4 1.6 5 4M14 15.2c1.7.2 3.2 1.3 3.9 3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>数据面板</button>
+          <button type="button" class="nav-item" id="navOrg" data-view="org" hidden><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M9 9h.01M12 9h.01M15 9h.01M9 13h.01M12 13h.01M15 13h.01" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>组织管理</button>
+        </div>
+        <div class="nav-account">
+          <span id="navMode" class="nav-mode">游客模式</span>
+          <button type="button" class="nav-item" id="navLogin" data-view="login"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c.8-3 3.2-5 7-5s6.2 2 7 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>登录</button>
+          <button type="button" class="nav-item" id="navLogout" hidden><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 7V5a1 1 0 0 1 1-1h8v16h-8a1 1 0 0 1-1-1v-2M4 12h11M7 9l-3 3 3 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>退出</button>
+          <span id="navStatus" class="nav-status"></span>
+        </div>
+      </nav>
+    </aside>
+    <div class="workspace">
+    <header class="top">
+      <h1 id="pageTitle">导入审核</h1>
     </header>
 
     <main>
+      <div id="view-login" class="view login-view" hidden>
+        <section class="panel login-card">
+          <h2 id="loginHeading">欢迎登录</h2>
+          <p id="authSlogan" class="login-slogan">奉献、友爱、互助、进步</p>
+          <p id="authLead" class="hint" hidden></p>
+          <form id="loginForm" class="login-form">
+            <label>账号<input id="loginEmail" type="email" autocomplete="username" /></label>
+            <label>密码<input id="loginPassword" type="password" autocomplete="current-password" /></label>
+            <label id="confirmWrap" hidden>再输入一次密码<input id="loginPassword2" type="password" autocomplete="new-password" /></label>
+            <div class="login-actions">
+              <button type="submit" id="loginSubmit">登录</button>
+              <label class="remember" id="rememberWrap"><input id="rememberAccount" type="checkbox" checked />记住密码</label>
+              <button type="button" id="forgotPassword" class="text-link">忘记密码</button>
+            </div>
+            <p class="login-extra">
+              <button type="button" id="modeRegister" class="text-link">注册</button>
+              <button type="button" id="modeLogin" class="text-link" hidden>返回登录</button>
+              <button type="button" id="continueGuest" class="text-link">以游客继续</button>
+            </p>
+            <p id="accountStatus" class="hint"></p>
+          </form>
+          <form id="newPasswordForm" class="login-form" hidden>
+            <label>新密码<input id="newPassword" type="password" autocomplete="new-password" /></label>
+            <label>再输入一次<input id="newPassword2" type="password" autocomplete="new-password" /></label>
+            <div class="login-actions">
+              <button type="submit" id="savePassword">保存新密码</button>
+            </div>
+            <p id="resetStatus" class="hint"></p>
+          </form>
+          <div id="loggedBox" hidden>
+            <p id="loggedText" class="hint"></p>
+            <div class="import-row">
+              <button type="button" id="backToWork">返回审核</button>
+              <button type="button" id="logout" class="ghost">退出</button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="view-review" class="view">
       <section class="panel" id="orgPanel">
         <div class="panel-head">
           <h2>担保组织</h2>
-          <p>这些资料写进担保书，保存在这台浏览器里。</p>
+          <p>这些资料写进担保书。游客不显示管理员姓名和电话。登录后，空着的姓名和电话会用办公室的例子，并和表格一起存到云端。</p>
         </div>
         <div class="org-grid">
           <label>组织名称<input id="orgName" autocomplete="organization" /></label>
@@ -45,6 +105,22 @@
           <button type="button" id="clear" class="ghost">清空</button>
         </div>
         <p id="importError" class="banner error" hidden></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>志愿汇组织名单</h2>
+          <p>从志愿汇导出全体成员，表里要有姓名和志愿者编号。新同学也可以在「组织管理」里一条一条加上。登录后，这份名单会存到云端。</p>
+        </div>
+        <div class="import-row">
+          <label class="file">
+            导入组织名单
+            <input id="rosterFile" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </label>
+          <button type="button" id="clearRoster" class="ghost">清除名单</button>
+          <span id="rosterStatus" class="hint"></span>
+        </div>
+        <p id="rosterError" class="banner error" hidden></p>
       </section>
 
       <section class="panel">
@@ -107,10 +183,155 @@
         <p id="exportNote" class="hint"></p>
         <article id="letter" class="letter" hidden></article>
       </section>
+      </div>
+
+      <div id="view-ledger" class="view" hidden>
+      <section class="panel">
+        <div class="panel-head">
+          <h2>学年时长汇总</h2>
+          <p>登录后的管理员共用一份名单和一份台账，统计数字是同一份。导入错了，可以删掉整次导入，或只勾掉其中几条，其他管理员的正确记录会留下。按志愿者编号加总：服务日期落在学年里、且不是三下乡的，计入学年时长。</p>
+        </div>
+        <div class="batch-grid">
+          <label>学年开始<input id="yearStart" type="date" /></label>
+          <label>学年结束<input id="yearEnd" type="date" /></label>
+          <label>时段开始<input id="periodStart" type="date" /></label>
+          <label>时段结束<input id="periodEnd" type="date" /></label>
+        </div>
+        <div class="import-row">
+          <button type="button" id="periodAutumn" class="ghost">秋季 9月10日–1月31日</button>
+          <button type="button" id="periodSpring" class="ghost">春季 2月1日–6月1日</button>
+          <span class="hint">所选时段按补录原因里的服务日期计算，用来看这一段新增了多少时长。</span>
+        </div>
+        <textarea id="ledgerPaste" class="ledger-paste" placeholder="从志愿汇复制到这里。需要能看出姓名、志愿者编号、时长和补录原因。"></textarea>
+        <div class="import-row">
+          <button type="button" id="ledgerAdd">加入台账</button>
+          <label class="file">
+            从 Excel 加入
+            <input id="ledgerFile" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </label>
+          <button type="button" id="ledgerFromReview" class="ghost">把当前审核表加入</button>
+          <button type="button" id="ledgerSample" class="ghost">填入汇总示例</button>
+          <button type="button" id="ledgerClear" class="ghost">清空台账</button>
+        </div>
+        <p id="ledgerError" class="banner error" hidden></p>
+        <p id="ledgerNote" class="hint"></p>
+        <div id="ledgerBatches" class="batch-log"></div>
+        <div class="stats" id="ledgerStats"></div>
+        <p id="ledgerRule" class="hint"></p>
+        <div class="table-tools">
+          <button type="button" id="ledgerDownload">下载学年汇总表</button>
+          <label class="check"><input id="ledgerUndatedOnly" type="checkbox" /> 只看没读出日期的人</label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>序号</th>
+                <th>姓名</th>
+                <th>志愿者编号</th>
+                <th>学年时长</th>
+                <th>三下乡</th>
+                <th>所选时段</th>
+                <th>学年外其他</th>
+                <th>日期未识别</th>
+                <th>条数</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerRows"></tbody>
+          </table>
+        </div>
+        <p id="ledgerEmpty" class="empty">还没有台账。把志愿汇里的导入记录贴到上面。</p>
+        <div id="ledgerUndatedList"></div>
+      </section>
+      </div>
+
+      <div id="view-board" class="view" hidden>
+        <p id="boardScope" class="hint"></p>
+        <section class="dash-block">
+          <h2>台账概览</h2>
+          <div class="dash-cards" id="boardStats"></div>
+        </section>
+        <section class="dash-block">
+          <h2>学年时长</h2>
+          <p id="boardYear" class="hint"></p>
+          <div class="dash-cards" id="boardYearStats"></div>
+        </section>
+        <div class="dash-split">
+          <section class="dash-block">
+            <h2>各月时长</h2>
+            <p class="hint">按记录的开始月份计入本学年，时长不按天拆开。三下乡算在上面的卡片里，不进这张图。</p>
+            <div id="boardMonths" class="month-chart"></div>
+          </section>
+          <section class="dash-block">
+            <h2>学年时长排行</h2>
+            <ol id="boardRank" class="rank-list"></ol>
+            <p id="boardRankEmpty" class="empty">还没有可排名的学年时长。</p>
+          </section>
+        </div>
+        <section class="dash-block">
+          <h2>重复提醒</h2>
+          <div id="boardAlerts"></div>
+          <div class="table-tools">
+            <label class="check"><input id="boardRepeatOnly" type="checkbox" /> 只看有重复的人</label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>序号</th>
+                  <th>姓名</th>
+                  <th>志愿者编号</th>
+                  <th>条数</th>
+                  <th>总时长</th>
+                  <th>重复</th>
+                </tr>
+              </thead>
+              <tbody id="boardRows"></tbody>
+            </table>
+          </div>
+          <p id="boardEmpty" class="empty">还没有可显示的人。</p>
+        </section>
+      </div>
+
+      <div id="view-org" class="view" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>管理员</h2>
+            <p id="memberLead">只有这里的邮箱可以注册，并看到云端里的学生数据。请现有管理员添加，不要把注册链接公开传出去。</p>
+          </div>
+          <form id="memberForm" class="member-row member-add">
+            <label>邮箱<input id="memberEmail" type="email" autocomplete="off" placeholder="同事的邮箱" /></label>
+            <button type="submit">添加管理员</button>
+          </form>
+          <p id="memberStatus" class="hint"></p>
+          <ul id="memberList" class="member-list"></ul>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>学生名单</h2>
+            <p>新同学加入组织后，把姓名和志愿者编号加进来。导入审核用的就是这份名单。</p>
+          </div>
+          <form id="studentForm" class="member-row">
+            <label>姓名<input id="studentName" autocomplete="off" /></label>
+            <label>志愿者编号<input id="studentId" inputmode="numeric" autocomplete="off" /></label>
+            <button type="submit">加入名单</button>
+          </form>
+          <div class="import-row">
+            <label class="file">从 Excel 导入<input id="orgRosterFile" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            <button type="button" id="orgClearRoster" class="ghost">清除名单</button>
+            <span id="orgRosterCount" class="hint"></span>
+          </div>
+          <p id="studentStatus" class="hint"></p>
+          <label>查找<input id="studentQuery" placeholder="姓名或编号" /></label>
+          <ul id="studentList" class="member-list"></ul>
+        </section>
+      </div>
     </main>
 
     <footer>
-      <p>把这个网页放到学院服务器，或在一台办公室电脑上打开后把地址发到工作群，大家用浏览器就能审自己的表。</p>
-    </footer>
+      <p>不登录也能审核和汇总，数据留在这台浏览器。云端数据只对组织管理里添加过的管理员开放。</p>
+    </footer>
+    </div>
+    </div>
   </body>
 </html>
