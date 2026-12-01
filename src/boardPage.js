@@ -144,7 +144,7 @@ export function bindBoard({ getReviewRows, getLedger, getRosterCount, cloudOn })
     const rosterCount = getRosterCount();
     $("boardScope").textContent = cloudOn()
       ? `看的是办公室共用的云端台账。名单 ${rosterCount} 人，当前审核表 ${reviewCount} 行。`
-      : `游客模式，看的是这台浏览器里的台账。名单 ${rosterCount} 人，当前审核表 ${reviewCount} 行。登录后会改成办公室共用的那一份。`;
+      : `游客模式，只看这台浏览器自己的台账和名单。名单 ${rosterCount} 人，当前审核表 ${reviewCount} 行。办公室的数据要登录后才出现。`;
   }
 
   $("boardRepeatOnly").addEventListener("change", render);

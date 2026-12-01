@@ -11,6 +11,7 @@ import {
 } from "./lib/ledger.js";
 
 const LEDGER_KEY = "zyh-ledger";
+const GUEST_LEDGER_KEY = "zyh-guest-ledger";
 
 function download(bytes, filename, mime) {
   const blob = new Blob([bytes], { type: mime });
@@ -53,15 +54,16 @@ function clock(iso) {
 
 export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
   const $ = (id) => document.getElementById(id);
-  const state = { records: [], source: "", clearArmed: false, armedBatch: "", armedPartial: "", armedKeys: [] };
+  const state = { records: [], source: "", office: false, clearArmed: false, armedBatch: "", armedPartial: "", armedKeys: [] };
   const year = schoolYearRange();
   $("yearStart").value = year.start;
   $("yearEnd").value = year.end;
 
   function writeLocal() {
+    if (state.office) return true;
     try {
-      if (state.source === "file") localStorage.setItem(LEDGER_KEY, JSON.stringify(state.records));
-      else localStorage.removeItem(LEDGER_KEY);
+      if (state.source === "file") localStorage.setItem(GUEST_LEDGER_KEY, JSON.stringify(state.records));
+      else localStorage.removeItem(GUEST_LEDGER_KEY);
     } catch {
       $("ledgerNote").textContent = "这次的台账已经能统计，但这台浏览器存不下。关闭页面前请先下载汇总表。";
       return false;
@@ -369,16 +371,37 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
     setPeriod(`${endYear}-02-01`, `${endYear}-06-01`);
   });
 
-  try {
-    const saved = JSON.parse(localStorage.getItem(LEDGER_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) {
-      state.records = saved;
-      state.source = "file";
+  function readGuestRecords() {
+    const legacy = localStorage.getItem(LEDGER_KEY);
+    if (legacy != null && !localStorage.getItem(GUEST_LEDGER_KEY)) {
+      try {
+        const rows = JSON.parse(legacy);
+        const guest = Array.isArray(rows) ? rows.filter((row) => row.batchBy === "游客") : [];
+        if (guest.length) localStorage.setItem(GUEST_LEDGER_KEY, JSON.stringify(guest));
+      } catch {
+        localStorage.removeItem(GUEST_LEDGER_KEY);
+      }
     }
-  } catch {
-    state.records = [];
+    localStorage.removeItem(LEDGER_KEY);
+    try {
+      const saved = JSON.parse(localStorage.getItem(GUEST_LEDGER_KEY) || "null");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
   }
-  render();
+
+  function showRecords(records) {
+    state.records = records;
+    state.source = records.length ? "file" : "";
+    state.clearArmed = false;
+    state.armedBatch = "";
+    state.armedPartial = "";
+    state.armedKeys = [];
+    render();
+  }
+
+  showRecords(readGuestRecords());
 
   function rememberRows(rows) {
     const converted = fromSheetRows(rows);
@@ -395,16 +418,24 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
   }
 
   function replaceFromCloud(records) {
-    state.records = Array.isArray(records) ? records : [];
-    state.source = state.records.length ? "file" : "";
-    state.clearArmed = false;
-    writeLocal();
-    render();
+    state.office = true;
+    showRecords(Array.isArray(records) ? records : []);
+  }
+
+  function setOffice(office) {
+    state.office = office;
+  }
+
+  function loadGuest() {
+    state.office = false;
+    showRecords(readGuestRecords());
   }
 
   return {
     rememberRows,
     getRecords: () => (state.source === "file" ? state.records : []),
     replaceFromCloud,
+    setOffice,
+    loadGuest,
   };
 }

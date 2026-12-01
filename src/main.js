@@ -10,12 +10,13 @@ import { bindLedger } from "./ledgerPage.js";
 import { adoptRecoveryHash, canRegister, currentEmail, pullDocs, pushDraft, pushLedger, pushOrg, pushRoster, sendPasswordReset, signIn, signOut, signUp, updatePassword } from "./lib/cloud.js";
 import { bindBoard } from "./boardPage.js";
 import { bindOrg } from "./orgPage.js";
-import { mergeRecords } from "./lib/ledger.js";
 import JSZip from "jszip";
 
 const ORG_KEY = "zyh-hours-org";
 const REMEMBER_KEY = "zyh-login-email";
 const ROSTER_KEY = "zyh-roster";
+const GUEST_ROSTER_KEY = "zyh-guest-roster";
+const GUEST_DRAFT_KEY = "zyh-guest-draft";
 const DEFAULT_ORG = {
   name: "中原工学院青总软件学院支队",
   admin: "",
@@ -464,17 +465,13 @@ function bind() {
     $("rosterError").hidden = !parsed.error;
     $("rosterError").textContent = parsed.error || "";
     if (parsed.people.length) {
-      state.roster = parsed.people;
-      state.rosterSource = "file";
-      try {
-        localStorage.setItem(ROSTER_KEY, JSON.stringify(parsed.people));
-      } catch {
-        $("rosterError").hidden = false;
-        $("rosterError").textContent = "名单已用于本次核对，但这台浏览器存不下这么多人。登录后会改存到云端。";
+      const incoming = parsed.people.map((person) => ({ name: person.name, volunteerId: person.volunteerId }));
+      if (cloudOn) {
+        pushRoster(incoming).then((people) => applyRoster(people)).catch(showCloudError);
+      } else {
+        applyRoster(unionPeople(state.rosterSource === "file" ? state.roster : [], incoming));
       }
-      if (cloudOn) pushRoster(parsed.people).catch(showCloudError);
       state.allowExport = false;
-      render();
     }
   });
 
@@ -611,16 +608,35 @@ function noteLedger(text) {
   note.textContent = note.textContent ? `${note.textContent} ${text}` : text;
 }
 
+function unionPeople(base, extra) {
+  const byId = new Map();
+  base.forEach((person) => byId.set(person.volunteerId, { name: person.name, volunteerId: person.volunteerId }));
+  extra.forEach((person) => byId.set(person.volunteerId, { name: person.name, volunteerId: person.volunteerId }));
+  return [...byId.values()];
+}
+
 function loadRoster() {
+  localStorage.removeItem(ROSTER_KEY);
   try {
-    const saved = JSON.parse(localStorage.getItem(ROSTER_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) {
-      state.roster = saved;
-      state.rosterSource = "file";
-    }
+    const saved = JSON.parse(localStorage.getItem(GUEST_ROSTER_KEY) || "null");
+    state.roster = Array.isArray(saved) ? saved : [];
+    state.rosterSource = state.roster.length ? "file" : "";
   } catch {
     state.roster = [];
     state.rosterSource = "";
+  }
+}
+
+function stashGuestDraft() {
+  if (state.sheetSource === "file" && state.rows.length) localStorage.setItem(GUEST_DRAFT_KEY, JSON.stringify(slimRows()));
+}
+
+function restoreGuestDraft() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GUEST_DRAFT_KEY) || "null");
+    applyDraft(Array.isArray(saved) ? saved : []);
+  } catch {
+    applyDraft([]);
   }
 }
 
@@ -628,12 +644,12 @@ const VIEW_COPY = {
   review: {
     eyebrow: "导入前审核",
     title: "导入审核 · 志愿时长",
-    lead: "导入部门交来的表，改掉每天超过 8 小时、缺少日期、姓名和志愿者编号对不上的记录，再下载导入表和担保书。不登录也能用，数据留在这台浏览器；登录后会存到云端。",
+    lead: "导入部门交来的表，改掉每天超过 8 小时、缺少日期、姓名和志愿者编号对不上的记录，再下载导入表和担保书。游客的表留在这台浏览器；登录后看到的是办公室云端的那一份。",
   },
   ledger: {
     eyebrow: "学年统计",
     title: "学年汇总 · 志愿时长",
-    lead: "按志愿者编号加总。学年时长和三下乡分开，也可以看某一段时间新增了多少。游客只存在这台浏览器，登录后办公室共用一份。",
+    lead: "按志愿者编号加总。学年时长和三下乡分开，也可以看某一段时间新增了多少。游客和管理员各看各的台账。",
   },
   board: {
     eyebrow: "数据面板",
@@ -696,7 +712,7 @@ function slimRows() {
 }
 
 function showCloudError() {
-  $("navStatus").textContent = "云端这次没有保存成功。这台浏览器里还有一份。";
+  $("navStatus").textContent = "云端这次没有保存成功，请再试一次。";
 }
 
 function scheduleDraft() {
@@ -771,8 +787,10 @@ function applyDraft(rows) {
 function applyRoster(people) {
   state.roster = people;
   state.rosterSource = people.length ? "file" : "";
-  if (people.length) localStorage.setItem(ROSTER_KEY, JSON.stringify(people));
-  else localStorage.removeItem(ROSTER_KEY);
+  if (!cloudOn) {
+    if (people.length) localStorage.setItem(GUEST_ROSTER_KEY, JSON.stringify(people));
+    else localStorage.removeItem(GUEST_ROSTER_KEY);
+  }
   render();
 }
 
@@ -789,26 +807,9 @@ function clearSavedRoster() {
 
 async function syncFromCloud() {
   const docs = await pullDocs();
-  const localLedger = ledger.getRecords();
-  if (docs.ledger == null) {
-    if (localLedger.length) await pushLedger(localLedger, { replace: true });
-  } else {
-    const merged = mergeRecords(docs.ledger, localLedger).records;
-    ledger.replaceFromCloud(merged);
-    if (merged.length !== docs.ledger.length) await pushLedger(merged, { replace: true });
-  }
-
-  const localRoster = state.rosterSource === "file" ? state.roster : [];
-  if (docs.roster == null) {
-    if (localRoster.length) await pushRoster(localRoster, { replace: true });
-  } else {
-    const byId = new Map();
-    docs.roster.forEach((person) => byId.set(person.volunteerId, person));
-    localRoster.forEach((person) => byId.set(person.volunteerId, { name: person.name, volunteerId: person.volunteerId }));
-    const union = [...byId.values()];
-    applyRoster(union);
-    if (union.length !== docs.roster.length) await pushRoster(union, { replace: true });
-  }
+  ledger.setOffice(true);
+  ledger.replaceFromCloud(Array.isArray(docs.ledger) ? docs.ledger : []);
+  applyRoster(Array.isArray(docs.roster) ? docs.roster : []);
 
   const local = currentOrg();
   const remote = docs.org && typeof docs.org === "object" ? docs.org : {};
@@ -822,14 +823,16 @@ async function syncFromCloud() {
   applyOrg(merged);
   await pushOrg(merged);
 
-  if (state.sheetSource === "file") await pushDraft(slimRows());
-  else if (docs.draft?.length) applyDraft(docs.draft);
+  if (Array.isArray(docs.draft) && docs.draft.length) applyDraft(docs.draft);
+  else applyDraft([]);
 }
 
 async function enterOffice(email) {
   $("loginPassword").value = "";
   $("loginPassword2").value = "";
+  stashGuestDraft();
   paintAccount(email);
+  ledger.setOffice(true);
   $("navStatus").textContent = "正在同步云端…";
   await syncFromCloud();
   $("navStatus").textContent = "";
@@ -895,7 +898,11 @@ function bindAccount() {
   async function logout() {
     await signOut();
     paintAccount("");
-    $("accountStatus").textContent = "已退出。这台浏览器里的数据还在，云端要重新登录才能同步。";
+    ledger.setOffice(false);
+    ledger.loadGuest();
+    loadRoster();
+    restoreGuestDraft();
+    $("accountStatus").textContent = "已退出。现在只显示这台浏览器自己的数据，办公室的名单和台账要登录后才看得到。";
     if (currentView === "board") board.render();
     if (currentView === "org") org.render();
   }
@@ -971,10 +978,14 @@ async function bootCloud(recoveryReady) {
     const email = await currentEmail();
     paintAccount(email);
     if (!email) return;
+    ledger.setOffice(true);
     await syncFromCloud();
     paintAccount(email);
   } catch {
-    $("accountStatus").textContent = "云端这次没有连上。这台浏览器里的数据还能用，稍后再登录。";
+    ledger.setOffice(false);
+    ledger.loadGuest();
+    loadRoster();
+    $("accountStatus").textContent = "云端这次没有连上。先显示这台浏览器自己的数据，稍后再登录。";
   }
 }
 
@@ -1001,7 +1012,7 @@ const ledger = bindLedger({
       if (currentView === "board") board.render();
     }).catch(showCloudError);
   },
-  cloudNote: () => (cloudOn ? "云端也记下了，换电脑登录后还能看到。" : "先记在这台浏览器。登录后会同步到云端。"),
+  cloudNote: () => (cloudOn ? "云端也记下了，换电脑登录后还能看到。" : "先记在这台浏览器，不会进办公室的云端。"),
   getActor: () => officeEmail || "游客",
 });
 bind();
