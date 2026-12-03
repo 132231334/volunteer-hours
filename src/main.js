@@ -689,7 +689,7 @@ function bind() {
   $("saveXls").addEventListener("click", () => {
     if (!state.rows.length || !guardExport()) return;
     saveXls(state.rows, "志愿者荣誉时数导入表.xls");
-    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), { letterDate: $("orgDate").value }));
   });
   $("saveDocx").addEventListener("click", async () => {
     if (!state.rows.length || !guardExport()) return;
@@ -699,7 +699,7 @@ function bind() {
     if (!state.rows.length || !guardExport()) return;
     await saveXls(state.rows, "志愿者荣誉时数导入表.xls");
     await saveDocx(state.rows, "组织添加荣誉时数担保书.docx");
-    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), { letterDate: $("orgDate").value }));
   });
   $("saveSplit").addEventListener("click", async () => {
     if (!state.rows.length || !guardExport()) return;
@@ -721,7 +721,14 @@ function bind() {
       zip.file(`${label}-担保书.docx`, await buildDocx(org, exportableRows(raw)));
     }
     download(await zip.generateAsync({ type: "uint8array" }), "按活动拆分的导入表和担保书.zip", "application/zip");
-    noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), { letterDate: $("orgDate").value }));
+  });
+  $("ledgerLetterDate").value = $("orgDate").value;
+  $("orgDate").addEventListener("change", () => {
+    if (!$("ledgerLetterDate").dataset.touched) $("ledgerLetterDate").value = $("orgDate").value;
+  });
+  $("ledgerLetterDate").addEventListener("input", () => {
+    $("ledgerLetterDate").dataset.touched = "1";
   });
   $("ledgerPhoto").addEventListener("change", () => {
     const file = $("ledgerPhoto").files?.[0];
@@ -739,7 +746,11 @@ function bind() {
         return;
       }
     }
-    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), { label: "加入台账", photo }));
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), {
+      label: "加入台账",
+      photo,
+      letterDate: $("ledgerLetterDate").value || $("orgDate").value,
+    }));
     if (photo) {
       $("ledgerPhoto").value = "";
       $("ledgerPhotoName").textContent = "";

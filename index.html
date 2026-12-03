@@ -184,6 +184,7 @@
         </div>
         <div class="import-row">
           <button type="button" id="rememberLedger" class="secondary">加入台账</button>
+          <label class="letter-date">担保日期<input id="ledgerLetterDate" type="date" /></label>
           <label class="file">担保书照片，可不加<input id="ledgerPhoto" type="file" accept="image/*" /></label>
           <span id="ledgerPhotoName" class="hint"></span>
         </div>
@@ -339,6 +340,10 @@
       <p>不登录也能审核和汇总，数据留在这台浏览器。云端数据只对组织管理里添加过的管理员开放。</p>
     </footer>
     </div>
+    </div>
+    <div id="letterViewer" class="letter-viewer" hidden>
+      <button type="button" id="letterViewerClose">关闭</button>
+      <img id="letterViewerImage" alt="担保书照片" />
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

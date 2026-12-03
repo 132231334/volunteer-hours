@@ -224,6 +224,7 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
       }
       groups.get(id).records.push(record);
       if (record.batchPhoto) groups.get(id).photo = record.batchPhoto;
+      if (record.batchLetterDate) groups.get(id).letterDate = record.batchLetterDate;
     });
     const list = [...groups.values()].sort((left, right) => (right.at || "").localeCompare(left.at || ""));
     list.forEach((group) => {
@@ -257,33 +258,7 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
       });
       head.append(title, drop);
       card.append(head);
-      if (group.photo) {
-        const img = document.createElement("img");
-        img.className = "batch-photo";
-        img.alt = "担保书照片";
-        img.src = group.photo;
-        card.append(img);
-      } else if (group.id) {
-        const photoLabel = document.createElement("label");
-        photoLabel.className = "file";
-        photoLabel.textContent = "补担保书照片";
-        const photoInput = document.createElement("input");
-        photoInput.type = "file";
-        photoInput.accept = "image/*";
-        photoInput.addEventListener("change", async () => {
-          const file = photoInput.files?.[0];
-          photoInput.value = "";
-          if (!file) return;
-          try {
-            const photo = await compressPhoto(file);
-            setBatchPhoto(group.id, photo);
-          } catch (error) {
-            $("ledgerNote").textContent = error.message || "这张照片没有加上。";
-          }
-        });
-        photoLabel.append(photoInput);
-        card.append(photoLabel);
-      }
+      if (group.id) card.append(renderLetter(group));
 
       const lines = document.createElement("div");
       lines.className = "batch-lines";
@@ -456,34 +431,127 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
   }
 
   showRecords(readGuestRecords());
+  $("letterViewer").addEventListener("click", (event) => {
+    if (event.target === $("letterViewer") || event.target.id === "letterViewerClose") {
+      $("letterViewer").hidden = true;
+      $("letterViewerImage").removeAttribute("src");
+    }
+  });
 
-  function placePhoto(records, batchId, photo) {
+  function renderLetter(group) {
+    const row = document.createElement("div");
+    row.className = "batch-letter";
+    if (group.photo) {
+      const thumb = document.createElement("button");
+      thumb.type = "button";
+      thumb.className = "batch-photo";
+      thumb.title = "点开查看担保书";
+      const img = document.createElement("img");
+      img.alt = "担保书照片";
+      img.src = group.photo;
+      thumb.append(img);
+      thumb.addEventListener("click", () => openLetter(group.photo));
+      row.append(thumb);
+    }
+    const meta = document.createElement("div");
+    meta.className = "batch-letter-meta";
+    const dateLabel = document.createElement("label");
+    dateLabel.className = "letter-date";
+    dateLabel.append("担保日期");
+    const dateInput = document.createElement("input");
+    dateInput.type = "date";
+    dateInput.value = group.letterDate || "";
+    dateInput.addEventListener("change", () => {
+      saveBatchLetter(group.id, { letterDate: dateInput.value }, "担保日期已记在这次导入上。");
+    });
+    dateLabel.append(dateInput);
+    meta.append(dateLabel);
+    if (group.photo) {
+      const view = document.createElement("button");
+      view.type = "button";
+      view.className = "ghost";
+      view.textContent = "查看";
+      view.addEventListener("click", () => openLetter(group.photo));
+      meta.append(view);
+    }
+    const replace = document.createElement("label");
+    replace.className = "file quiet";
+    replace.textContent = group.photo ? "换一张" : "补担保书照片";
+    const photoInput = document.createElement("input");
+    photoInput.type = "file";
+    photoInput.accept = "image/*";
+    photoInput.addEventListener("change", async () => {
+      const file = photoInput.files?.[0];
+      photoInput.value = "";
+      if (!file) return;
+      try {
+        const photo = await compressPhoto(file);
+        saveBatchLetter(group.id, { photo }, group.photo ? "已换成新的担保书照片。" : "担保书照片已放在这次导入上。");
+      } catch (error) {
+        $("ledgerNote").textContent = error.message || "这张照片没有加上。";
+      }
+    });
+    replace.append(photoInput);
+    meta.append(replace);
+    if (group.photo) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "ghost";
+      remove.textContent = "去掉照片";
+      remove.addEventListener("click", () => {
+        saveBatchLetter(group.id, { photo: "" }, "这张担保书照片已去掉，可以重新上传。担保日期还留着。");
+      });
+      meta.append(remove);
+    }
+    row.append(meta);
+    return row;
+  }
+
+  function openLetter(src) {
+    $("letterViewerImage").src = src;
+    $("letterViewer").hidden = false;
+  }
+
+  function writeBatchMeta(records, batchId, meta) {
     if (!batchId) return records;
+    let photo;
+    let letterDate;
+    records.forEach((record) => {
+      if (record.batchId !== batchId) return;
+      if (photo === undefined && record.batchPhoto) photo = record.batchPhoto;
+      if (letterDate === undefined && record.batchLetterDate) letterDate = record.batchLetterDate;
+    });
+    if ("photo" in meta) photo = meta.photo || "";
+    if ("letterDate" in meta) letterDate = meta.letterDate || "";
     let placed = false;
     return records.map((record) => {
       if (record.batchId !== batchId) return record;
       const next = { ...record };
       delete next.batchPhoto;
-      if (photo && !placed) {
-        next.batchPhoto = photo;
+      delete next.batchLetterDate;
+      if (!placed) {
+        if (photo) next.batchPhoto = photo;
+        if (letterDate) next.batchLetterDate = letterDate;
         placed = true;
       }
       return next;
     });
   }
 
-  function setBatchPhoto(batchId, photo) {
-    const next = placePhoto(state.records, batchId, photo);
+  function saveBatchLetter(batchId, meta, note) {
+    const next = writeBatchMeta(state.records, batchId, meta);
     state.records = next;
-    if (!writeLocal()) {
-      state.records = placePhoto(state.records, batchId, "");
+    if ("photo" in meta && meta.photo && !writeLocal()) {
+      state.records = writeBatchMeta(state.records, batchId, { photo: "" });
       writeLocal();
+      persist({ replace: true });
       $("ledgerNote").textContent = "记录还在，但这张担保书照片这台浏览器存不下。";
       render();
       return;
     }
+    if (!writeLocal()) return;
     persist({ replace: true });
-    $("ledgerNote").textContent = "担保书照片已放在这次导入上，不上传也不影响统计。";
+    $("ledgerNote").textContent = note;
     render();
   }
 
@@ -492,33 +560,31 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
     if (!converted.records.length) return "这张表里没有能记入台账的记录，学年统计时还要再补一次。";
     const label = options.label || "下载导入表";
     const photo = options.photo || "";
+    const letterDate = options.letterDate || "";
     const stamped = stamp(converted.records, label, getActor?.());
     const merged = mergeRecords(state.records, stamped);
     let records = merged.records;
     let photoNote = "";
-    if (photo) {
-      if (merged.added) {
-        records = placePhoto(records, stamped[0].batchId, photo);
-        photoNote = "担保书照片也放在这一次导入上。";
-      } else {
-        const existing = state.records.find((record) => stamped.some((item) => recordKey(record) === recordKey(item) && record.batchId));
-        if (existing) {
-          records = placePhoto(records, existing.batchId, photo);
-          photoNote = "这张表已经在台账里，担保书照片补在原来那一次导入上。";
-        }
-      }
+    const targetId = merged.added
+      ? stamped[0].batchId
+      : state.records.find((record) => stamped.some((item) => recordKey(record) === recordKey(item) && record.batchId))?.batchId;
+    if (targetId && (photo || letterDate)) {
+      records = writeBatchMeta(records, targetId, {
+        ...(photo ? { photo } : {}),
+        ...(letterDate ? { letterDate } : {}),
+      });
+      if (merged.added) photoNote = photo ? "担保书照片和担保日期也放在这一次导入上。" : "担保日期也记在这一次导入上。";
+      else photoNote = photo ? "这张表已经在台账里，担保书照片和日期补在原来那一次导入上。" : "这张表已经在台账里，担保日期补在原来那一次导入上。";
     }
     state.records = records;
     state.source = "file";
     state.clearArmed = false;
     if (photo && !writeLocal()) {
-      state.records = placePhoto(records, stamped[0].batchId, "");
-      const existing = records.find((record) => record.batchPhoto && stamped.some((item) => record.batchId === item.batchId));
-      if (existing) state.records = placePhoto(state.records, existing.batchId, "");
+      state.records = writeBatchMeta(state.records, targetId, { photo: "" });
       writeLocal();
       photoNote = "记录已经记下，但这张担保书照片太大，这台浏览器没有存下。";
     }
-    persist(photo ? { replace: true } : undefined);
+    persist(photo || letterDate ? { replace: true } : undefined);
     render();
     if (!merged.added && !photoNote) return "这张表学年台账里已经有了，没有重复记。";
     if (!merged.added) return photoNote;
