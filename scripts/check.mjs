@@ -117,7 +117,10 @@ assert(duplicates.issues[0].some((item) => item.fixes?.length === 2), "同名多
 const cardCase = review([cleanRow({ name: "林可", volunteerId: nationalId })], rosterPeople);
 assert(cardCase.issues[0].some((item) => item.text.includes("身份证号") && item.text.includes("林珂")), "身份证号且姓名接近时应同时说明");
 const absent = review([cleanRow({ name: "赵六", volunteerId: "000000000000000006" })], rosterPeople);
-assert(absent.issues[0].some((item) => item.text.includes("还没加入志愿汇组织")), "姓名和编号都不在名单里应提示先加入组织");
+assert(absent.issues[0].some((item) => item.kind === "not-in-roster" && item.fixes?.[0]?.addToRoster), "姓名和编号都不在名单里才可以加入名单");
+assert(!wrongName.issues[0].some((item) => item.fixes?.some((fix) => fix.addToRoster)), "编号对上但姓名不对时不能加入名单");
+assert(!duplicates.issues[0].some((item) => item.fixes?.some((fix) => fix.addToRoster)), "重名时不能加入名单");
+assert(!cardCase.issues[0].some((item) => item.fixes?.some((fix) => fix.addToRoster)), "姓名接近已有同学时不能加入名单");
 const withoutRoster = review([cleanRow({ name: "赵六", volunteerId: "000000000000000006" })]);
 assert(!withoutRoster.issues[0].some((item) => /志愿汇名单|身份证/.test(item.text)), "没导入名单时不做姓名编号核对");
 

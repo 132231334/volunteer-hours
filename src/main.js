@@ -1,8 +1,10 @@
 import "./style.css";
 import { todayIso, inclusiveDays, formatCn } from "./lib/dates.js";
 import { applyDatesToReason, buildReason, exportedReason } from "./lib/reason.js";
-import { review, exportableRows, formatHours, groupByReason, parseHours, roundHours } from "./lib/validate.js";
+import { review, exportableRows, formatHours, groupByReason, parseHours, roundHours, ISSUE_KINDS } from "./lib/validate.js";
 import { parseRoster, parseWorkbook } from "./lib/parseSheet.js";
+import { rosterNewcomers } from "./lib/roster.js";
+import * as XLSX from "xlsx";
 import { buildXls } from "./lib/xls.js";
 import { buildDocx, letterLines } from "./lib/docx.js";
 import { sampleRoster, sampleRows } from "./lib/sample.js";
@@ -160,16 +162,76 @@ function statusText(row, issues) {
   return { cls: "ok", text: summary || "可以通过" };
 }
 
+function selectedKind() {
+  return $("issueKind")?.value || "";
+}
+
+function matchingIssues(issues) {
+  const kind = selectedKind();
+  return kind ? issues.filter((item) => item.kind === kind) : issues;
+}
+
+function rowVisible(issues) {
+  const matched = matchingIssues(issues);
+  if (selectedKind()) return matched.length > 0;
+  if ($("problemsOnly").checked) return issues.some((item) => item.level === "error" || item.level === "warn");
+  return true;
+}
+
 function render() {
   state.review = review(state.rows, state.roster);
   renderStats();
+  renderKindFilter();
   renderIssues();
   renderRows();
   renderLetter();
   renderRosterStatus();
+  renderMissingAction();
   $("empty").hidden = state.rows.length > 0;
   $("batchHint").textContent = selectedRows().length === state.rows.length ? `未勾选时写入全部 ${state.rows.length} 行` : `写入勾选的 ${selectedRows().length} 行`;
   scheduleDraft();
+}
+
+function renderKindFilter() {
+  const select = $("issueKind");
+  if (!select) return;
+  const counts = new Map();
+  state.review.issues.forEach((list) => {
+    const seen = new Set();
+    list.forEach((item) => {
+      if (!item.kind || seen.has(item.kind)) return;
+      seen.add(item.kind);
+      counts.set(item.kind, (counts.get(item.kind) || 0) + 1);
+    });
+  });
+  const current = select.value;
+  select.replaceChildren();
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "全部问题";
+  select.appendChild(all);
+  ISSUE_KINDS.forEach((kind) => {
+    const count = counts.get(kind.id) || 0;
+    if (!count) return;
+    const option = document.createElement("option");
+    option.value = kind.id;
+    option.textContent = `${kind.label}（${count} 行）`;
+    select.appendChild(option);
+  });
+  select.value = [...select.options].some((option) => option.value === current) ? current : "";
+}
+
+function renderMissingAction() {
+  const button = $("addMissing");
+  if (!button) return;
+  if (state.rosterSource !== "file") {
+    button.disabled = true;
+    button.textContent = "把都不在名单的同学加入名单";
+    return;
+  }
+  const count = rosterNewcomers(state.rows, state.roster).length;
+  button.disabled = count === 0;
+  button.textContent = count ? `把 ${count} 位都不在名单的同学加入名单` : "没有可加入名单的新同学";
 }
 
 function renderStats() {
@@ -191,7 +253,7 @@ function renderIssues() {
   box.innerHTML = "";
   const items = [];
   state.review.issues.forEach((list, index) => {
-    list.forEach((item) => items.push({ index, item }));
+    matchingIssues(list).forEach((item) => items.push({ index, item }));
   });
   items.sort((left, right) => Number(isRosterIssue(right.item)) - Number(isRosterIssue(left.item)));
   items.slice(0, 8).forEach(({ index, item }) => {
@@ -220,13 +282,12 @@ function renderIssues() {
 
 function renderRows() {
   const body = $("rows");
-  const only = $("problemsOnly").checked;
   body.innerHTML = "";
   state.rows.forEach((row, index) => {
     const issues = state.review.issues[index];
     const hasError = issues.some((item) => item.level === "error");
     const hasWarn = issues.some((item) => item.level === "warn");
-    if (only && !hasError && !hasWarn) return;
+    if (!rowVisible(issues)) return;
     const tr = document.createElement("tr");
     tr.dataset.i = String(index);
     tr.className = hasError ? "row-error" : hasWarn ? "row-warn" : "";
@@ -285,6 +346,10 @@ function appendFixes(parent, index, issues) {
 function applyFix(index, fix) {
   const row = state.rows[index];
   if (!row) return;
+  if (fix.addToRoster) {
+    addPeopleToRoster([{ name: String(row.name || "").trim(), volunteerId: String(row.volunteerId || "").trim() }]);
+    return;
+  }
   if (fix.name) row.name = fix.name;
   if (fix.volunteerId) {
     row.volunteerId = fix.volunteerId;
@@ -292,6 +357,63 @@ function applyFix(index, fix) {
   }
   state.allowExport = false;
   render();
+}
+
+function addPeopleToRoster(people) {
+  const incoming = rosterNewcomers(people, state.rosterSource === "file" ? state.roster : []);
+  const note = $("reviewActionNote");
+  if (state.rosterSource !== "file") {
+    note.textContent = "请先导入志愿汇组织名单。只有姓名和志愿者编号都不在这份名单里，才能加入。";
+    return;
+  }
+  if (!incoming.length) {
+    note.textContent = "这几位不能直接加入名单。姓名对不上、编号对不上，或姓名写法接近已有同学的，请到志愿汇查询。";
+    return;
+  }
+  const merged = unionPeople(state.roster, incoming);
+  saveRoster(merged);
+  note.textContent = `已把 ${incoming.length} 位姓名和编号都不在名单里的同学加入名单。其余对不上的，请到志愿汇查询后再改。`;
+}
+
+function exportProblemRows() {
+  const note = $("reviewActionNote");
+  const kind = selectedKind();
+  const kindLabel = ISSUE_KINDS.find((item) => item.id === kind)?.label || "全部问题";
+  const body = [];
+  state.rows.forEach((row, index) => {
+    const issues = matchingIssues(state.review.issues[index] || []).filter((item) => item.level === "error" || item.level === "warn");
+    if (!issues.length) return;
+    body.push([
+      index + 1,
+      row.name || "",
+      row.volunteerId || "",
+      row.hours ?? "",
+      row.start || "",
+      row.end || "",
+      shownReason(row),
+      issues.map((item) => ISSUE_KINDS.find((kindItem) => kindItem.id === item.kind)?.label || "其他").join("；"),
+      issues.map((item) => item.text).join("；"),
+    ]);
+  });
+  if (!body.length) {
+    note.textContent = kind ? `当前「${kindLabel}」没有可导出的行。` : "当前没有有问题的行。";
+    return;
+  }
+  const header = ["序号", "姓名", "志愿者编号", "时长", "开始", "结束", "补录原因", "问题分类", "问题情况"];
+  const sheet = XLSX.utils.aoa_to_sheet([header, ...body]);
+  body.forEach((line, index) => {
+    const cell = XLSX.utils.encode_cell({ r: index + 1, c: 2 });
+    sheet[cell] = { t: "s", v: String(line[2] ?? "") };
+  });
+  sheet["!cols"] = header.map((title, index) => ({ wch: index >= 6 ? 36 : Math.max(title.length * 2, 12) }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "有问题的同学");
+  download(
+    XLSX.write(book, { type: "array", bookType: "xlsx" }),
+    "有问题的同学.xlsx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  note.textContent = `已导出 ${body.length} 行，分类是「${kindLabel}」。志愿者编号按文本保存。`;
 }
 
 function renderRosterStatus() {
@@ -382,8 +504,10 @@ function updateRowFromInput(index, key, target) {
     paintStatus(tr.querySelector(".status"), index);
   }
   renderStats();
+  renderKindFilter();
   renderIssues();
   renderLetter();
+  renderMissingAction();
 }
 
 function orgReady() {
@@ -494,7 +618,18 @@ function bind() {
     render();
   });
 
-  $("problemsOnly").addEventListener("change", renderRows);
+  $("problemsOnly").addEventListener("change", () => {
+    renderIssues();
+    renderRows();
+  });
+  $("issueKind").addEventListener("change", () => {
+    renderIssues();
+    renderRows();
+  });
+  $("exportProblems").addEventListener("click", exportProblemRows);
+  $("addMissing").addEventListener("click", () => {
+    addPeopleToRoster(state.rows);
+  });
   $("checkAll").addEventListener("change", () => {
     const on = $("checkAll").checked;
     state.rows.forEach((row) => {

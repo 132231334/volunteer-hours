@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>志愿时长</title>
-    <script type="module" crossorigin src="./assets/index-_5IGPdao.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CfJmBAAA.css">
+    <script type="module" crossorigin src="./assets/index-Do3YjGtF.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BQb-3eiA.css">
   </head>
   <body>
     <div class="shell">
@@ -145,8 +145,12 @@
         <div class="issues" id="issues"></div>
         <div class="table-tools">
           <label class="check"><input id="problemsOnly" type="checkbox" /> 只看有问题的行</label>
+          <label class="kind-filter">问题分类<select id="issueKind"><option value="">全部问题</option></select></label>
+          <button type="button" id="exportProblems" class="ghost">导出有问题的同学</button>
+          <button type="button" id="addMissing" class="ghost">把都不在名单的同学加入名单</button>
           <button type="button" id="addRow" class="ghost">加一行</button>
         </div>
+        <p id="reviewActionNote" class="hint"></p>
         <div class="table-wrap">
           <table>
             <thead>

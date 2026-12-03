@@ -473,6 +473,24 @@ button:disabled {
 
 .account-row label { min-width: min(280px, 100%); }
 
+.kind-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.kind-filter select {
+  border: 1px solid var(--green);
+  border-radius: 4px;
+  padding: 3px 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
 .import-row, .table-tools {
   display: flex;
   gap: 8px;

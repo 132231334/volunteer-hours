@@ -69,6 +69,25 @@ function closePeople(nameKey, roster) {
   return found.length <= 3 ? found : [];
 }
 
+export function rosterNewcomers(rows, people) {
+  const roster = indexRoster(people);
+  if (!roster.count) return [];
+  const seen = new Set();
+  const found = [];
+  (rows || []).forEach((row) => {
+    const name = String(row.name || "").trim();
+    const id = String(row.volunteerId || "").trim();
+    if (!name || row.numericId || !/^\d{18}$/.test(id) || looksLikeNationalId(id)) return;
+    if (roster.byId.has(id)) return;
+    const key = normName(name);
+    if (!key || roster.byName.has(key) || closePeople(key, roster).length) return;
+    if (seen.has(id)) return;
+    seen.add(id);
+    found.push({ name, volunteerId: id });
+  });
+  return found;
+}
+
 export function rosterIssues(row, roster) {
   if (!roster?.count) return [];
   const name = String(row.name || "").trim();
@@ -81,14 +100,16 @@ export function rosterIssues(row, roster) {
     if (normName(official) !== key) {
       return [{
         level: "error",
-        text: `这个编号在志愿汇名单里是「${official}」，和表上的「${name || "空"}」不一致。`,
+        kind: "id-name-mismatch",
+        text: `这个编号在志愿汇名单里是「${official}」，和表上的「${name || "空"}」不一致。请到志愿汇平台核对，不要把这行当成新同学加入名单。`,
         fixes: [{ label: `改为「${official}」`, name: official }],
       }];
     }
     if (official !== name && name) {
       return [{
         level: "warn",
-        text: `姓名和名单写法略有差别，名单上是「${official}」。`,
+        kind: "id-name-mismatch",
+        text: `姓名和名单写法略有差别，名单上是「${official}」。请到志愿汇核对后再改。`,
         fixes: [{ label: `改为「${official}」`, name: official }],
       }];
     }
@@ -104,7 +125,8 @@ export function rosterIssues(row, roster) {
     const person = sameName[0];
     return [{
       level: "error",
-      text: `${idHint}按姓名核对，志愿汇里「${person.name}」的编号是 ${person.volunteerId}。`,
+      kind: "name-in-roster",
+      text: `${idHint}按姓名核对，志愿汇里「${person.name}」的编号是 ${person.volunteerId}。请到志愿汇确认是不是这位同学，确认后再改编号。`,
       fixes: [{ label: "改成名单上的编号", volunteerId: person.volunteerId, name: person.name }],
     }];
   }
@@ -112,7 +134,8 @@ export function rosterIssues(row, roster) {
   if (sameName.length > 1) {
     return [{
       level: "error",
-      text: `${idHint}名单里有 ${sameName.length} 位「${sameName[0].name}」，请点正确的编号。`,
+      kind: "name-in-roster",
+      text: `${idHint}名单里有 ${sameName.length} 位「${sameName[0].name}」，不能判断是哪一位。请到志愿汇查询后再点正确的编号。`,
       fixes: sameName.map((person) => ({
         label: person.volunteerId,
         volunteerId: person.volunteerId,
@@ -125,7 +148,8 @@ export function rosterIssues(row, roster) {
   if (close.length) {
     return [{
       level: "error",
-      text: `${idHint}名单里也没有「${name}」。写法接近的是${close.map((person) => `「${person.name}」`).join("、")}。请确认是不是这位同学；如果都不是，需要先加入志愿汇组织。`,
+      kind: "name-similar",
+      text: `${idHint}名单里没有完全相同的「${name}」，写法接近的是${close.map((person) => `「${person.name}」`).join("、")}。请到志愿汇查询，不要直接加入名单。`,
       fixes: close.map((person) => ({
         label: `改成「${person.name}」`,
         volunteerId: person.volunteerId,
@@ -134,8 +158,13 @@ export function rosterIssues(row, roster) {
     }];
   }
 
+  const canAdd = Boolean(name) && !looksLikeNationalId(id);
   return [{
     level: "error",
-    text: `${idHint}名单里也没有「${name || "这个姓名"}」。请核对接龙是否写错；同学还没加入志愿汇组织的话，要先加入再导入。`,
+    kind: "not-in-roster",
+    text: canAdd
+      ? `${idHint}姓名和编号都不在志愿汇名单里。同学还没加入志愿汇组织的话，可以加入名单。`
+      : `${idHint}名单里也没有「${name || "这个姓名"}」。这不是可以直接加入名单的志愿者编号，请到志愿汇查询正确编号。`,
+    fixes: canAdd ? [{ label: "加入名单", addToRoster: true }] : [],
   }];
 }
