@@ -723,6 +723,28 @@ function bind() {
     download(await zip.generateAsync({ type: "uint8array" }), "按活动拆分的导入表和担保书.zip", "application/zip");
     noteLedger(ledger.rememberRows(rowsForLedger(state.rows)));
   });
+  $("ledgerPhoto").addEventListener("change", () => {
+    const file = $("ledgerPhoto").files?.[0];
+    $("ledgerPhotoName").textContent = file ? `已选 ${file.name}。点「加入台账」时一起保存，不选也可以。` : "";
+  });
+  $("rememberLedger").addEventListener("click", async () => {
+    if (!state.rows.length || !guardExport()) return;
+    const file = $("ledgerPhoto").files?.[0];
+    let photo = "";
+    if (file) {
+      try {
+        photo = await ledger.compressPhoto(file);
+      } catch (error) {
+        $("exportNote").textContent = error.message || "这张照片没有加上。";
+        return;
+      }
+    }
+    noteLedger(ledger.rememberRows(rowsForLedger(state.rows), { label: "加入台账", photo }));
+    if (photo) {
+      $("ledgerPhoto").value = "";
+      $("ledgerPhotoName").textContent = "";
+    }
+  });
 }
 
 function rowsForLedger(rows) {

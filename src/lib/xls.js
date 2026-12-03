@@ -1,13 +1,15 @@
-const GLOBALS_B64 =
-  "CQgQAAAGBQC7DcwHAAAAAAYAAADhAAIAsATBAAIAAADiAAAAXABwAE5vbmUgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBCAAIAsARhAQIAAAA9AQIAAQCcAAIADgAZAAIAAAASAAIAAABjAAIAAAATAAIAAACvAQIAAAC8AQIAAABAAAIAAACNAAIAAAA9ABIA4AFaAM8/Tio4AAAAAAABAFgCIgACAAAADgACAAEAtwECAAAA2gACAAAAMQAVAMgAAAD/f5ABAAAAAAEABQBBcmlhbDEAFQDIAAAA/3+QAQAAAAABAAUAQXJpYWwxABUAyAAAAP9/kAEAAAAAAQAFAEFyaWFsMQAVAMgAAAD/f5ABAAAAAAEABQBBcmlhbDEAFQDIAAAA/3+QAQAAAAABAAUAQXJpYWwxABUAyAAAAP9/kAEAAAAAAQAFAEFyaWFsMQAVAMgAAAD/f5ABAAAAAAEABQBBcmlhbB4EDACkAAcAAEdlbmVyYWzgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAPX/IAAA9AAAAAAAAAAAwCDgABQABgCkAAEAIAAA+AAAAAAAAAAAwCDgABQABwCkAAEAIAAA+AAAAAAAAAAAwCCTAgQAAIAA/2ABAgABAA==";
-
-const SHEET_HEAD_B64 =
-  "CQgQAAAGEAC7DcwHAAAAAAYAAAANAAIAAQAMAAIAZAAPAAIAAQARAAIAAAAQAAgA/Knx0k1iUD9fAAIAAACAAAgAAAAAAAEAAAAlAgQAAAD/AIEAAgABDA==";
-
-const SHEET_MID_B64 =
-  "KgACAAAAKwACAAAAggACAAEAGwACAAAAGgACAAAAFAAFAAIAACZQFQAFAAIAACZGgwACAAEAhAACAAAAJgAIADMzMzMzM9M/JwAIADMzMzMzM9M/KAAIAIXrUbgeheM/KQAIAK5H4XoUrtc/oQAiAAkAZAABAAEAAQCDACwBLAGamZmZmZm5P5qZmZmZmbk/AQASAAIAAADdAAIAAAAZAAIAAABjAAIAAAATAAIAAAA=";
+import { TEMPLATE_BOF, TEMPLATE_COLS, TEMPLATE_PREFIX, TEMPLATE_SETUP, TEMPLATE_TAIL } from "./xlsParts.js";
 
 const HOURS_HEADER = "荣誉时数值*\n（单位：小时，请直接填写数字）";
+const XF_TITLE = 109;
+const XF_TITLE_END = 110;
+const XF_NOTE = 111;
+const XF_NOTE_END = 112;
+const XF_HEAD = 113;
+const XF_HEAD_HOURS = 114;
+const XF_HEAD_REASON = 115;
+const XF_TEXT = 117;
+const XF_NUMBER = 118;
 const SST_LIMIT = 8224;
 
 function b64(value) {
@@ -17,9 +19,11 @@ function b64(value) {
   return out;
 }
 
-const GLOBALS = b64(GLOBALS_B64);
-const SHEET_HEAD = b64(SHEET_HEAD_B64);
-const SHEET_MID = b64(SHEET_MID_B64);
+const TEMPLATE_HEAD = b64(TEMPLATE_PREFIX);
+const SHEET_BOF = b64(TEMPLATE_BOF);
+const SHEET_SETUP = b64(TEMPLATE_SETUP);
+const SHEET_COLS = b64(TEMPLATE_COLS);
+const WORKBOOK_TAIL = b64(TEMPLATE_TAIL);
 
 function concat(parts) {
   let len = 0;
@@ -115,24 +119,48 @@ function buildSst(strings) {
   return concat(chunks);
 }
 
-function label(row, col, sstIndex) {
+function label(row, col, sstIndex, xf) {
   const payload = new Uint8Array(10);
   const view = new DataView(payload.buffer);
   view.setUint16(0, row, true);
   view.setUint16(2, col, true);
-  view.setUint16(4, 17, true);
+  view.setUint16(4, xf, true);
   view.setUint32(6, sstIndex, true);
   return record(0x00fd, payload);
 }
 
-function number(row, col, value) {
+function number(row, col, value, xf) {
   const payload = new Uint8Array(14);
   const view = new DataView(payload.buffer);
   view.setUint16(0, row, true);
   view.setUint16(2, col, true);
-  view.setUint16(4, 17, true);
+  view.setUint16(4, xf, true);
   view.setFloat64(6, value, true);
   return record(0x0203, payload);
+}
+
+function blank(row, col, xf) {
+  const payload = new Uint8Array(6);
+  const view = new DataView(payload.buffer);
+  view.setUint16(0, row, true);
+  view.setUint16(2, col, true);
+  view.setUint16(4, xf, true);
+  return record(0x0201, payload);
+}
+
+function mergeCells() {
+  const payload = new Uint8Array(18);
+  const view = new DataView(payload.buffer);
+  view.setUint16(0, 2, true);
+  view.setUint16(2, 0, true);
+  view.setUint16(4, 0, true);
+  view.setUint16(6, 0, true);
+  view.setUint16(8, 4, true);
+  view.setUint16(10, 1, true);
+  view.setUint16(12, 1, true);
+  view.setUint16(14, 0, true);
+  view.setUint16(16, 4, true);
+  return record(0x00e5, payload);
 }
 
 function rowRecord(row, height) {
@@ -157,24 +185,14 @@ function dimensions(rowCount) {
   return record(0x0200, payload);
 }
 
-function colInfo(first, last, width) {
-  const payload = new Uint8Array(12);
-  const view = new DataView(payload.buffer);
-  view.setUint16(0, first, true);
-  view.setUint16(2, last, true);
-  view.setUint16(4, width, true);
-  view.setUint16(6, 15, true);
-  view.setUint16(8, 0x0002, true);
-  return record(0x007d, payload);
-}
-
 function boundsheet(offset) {
   const name = "Sheet1";
-  const payload = new Uint8Array(8 + name.length);
+  const payload = new Uint8Array(8 + name.length * 2);
   const view = new DataView(payload.buffer);
   view.setUint32(0, offset, true);
   payload[6] = name.length;
-  for (let i = 0; i < name.length; i += 1) payload[8 + i] = name.charCodeAt(i);
+  payload[7] = 1;
+  for (let i = 0; i < name.length; i += 1) payload[8 + i * 2] = name.charCodeAt(i);
   return record(0x0085, payload);
 }
 
@@ -253,35 +271,34 @@ export function buildXls(rows) {
     strings.push(row.name, row.volunteerId, row.reason);
   });
   const sst = buildSst(strings);
-  const sheet = [SHEET_HEAD, dimensions(rows.length), SHEET_MID];
-  sheet.push(colInfo(0, 0, 10 * 256));
-  sheet.push(colInfo(1, 1, 14 * 256));
-  sheet.push(colInfo(2, 2, 24 * 256));
-  sheet.push(colInfo(3, 3, 16 * 256));
-  sheet.push(colInfo(4, 4, 72 * 256));
-  sheet.push(rowRecord(0, 320), label(0, 0, 0));
-  sheet.push(rowRecord(1, 320), label(1, 0, 1));
-  sheet.push(rowRecord(2, 640));
-  for (let col = 0; col < 5; col += 1) sheet.push(label(2, col, 2 + col));
+  const headerXf = [XF_HEAD, XF_HEAD, XF_HEAD, XF_HEAD_HOURS, XF_HEAD_REASON];
+  const sheet = [SHEET_BOF, SHEET_SETUP, SHEET_COLS, dimensions(rows.length)];
+  sheet.push(rowRecord(0, 402), label(0, 0, 0, XF_TITLE));
+  sheet.push(blank(0, 1, XF_TITLE), blank(0, 2, XF_TITLE), blank(0, 3, XF_TITLE), blank(0, 4, XF_TITLE_END));
+  sheet.push(rowRecord(1, 285), label(1, 0, 1, XF_NOTE));
+  sheet.push(blank(1, 1, XF_NOTE), blank(1, 2, XF_NOTE), blank(1, 3, XF_NOTE), blank(1, 4, XF_NOTE_END));
+  sheet.push(rowRecord(2, 566));
+  for (let col = 0; col < 5; col += 1) sheet.push(label(2, col, 2 + col, headerXf[col]));
 
   let sstIndex = 7;
   rows.forEach((row, index) => {
     const r = 3 + index;
-    sheet.push(rowRecord(r, 360));
-    sheet.push(number(r, 0, index + 1));
-    sheet.push(label(r, 1, sstIndex));
+    sheet.push(rowRecord(r, 300));
+    sheet.push(number(r, 0, index + 1, XF_NUMBER));
+    sheet.push(label(r, 1, sstIndex, XF_TEXT));
     sstIndex += 1;
-    sheet.push(label(r, 2, sstIndex));
+    sheet.push(label(r, 2, sstIndex, XF_TEXT));
     sstIndex += 1;
-    sheet.push(number(r, 3, row.hours));
-    sheet.push(label(r, 4, sstIndex));
+    sheet.push(number(r, 3, row.hours, XF_NUMBER));
+    sheet.push(label(r, 4, sstIndex, XF_TEXT));
     sstIndex += 1;
   });
-  sheet.push(record(0x000a, new Uint8Array(0)));
+  sheet.push(mergeCells(), record(0x000a, new Uint8Array(0)));
 
   const sheetBytes = concat(sheet);
   const workbookEof = record(0x000a, new Uint8Array(0));
-  const offset = GLOBALS.length + 18 + sst.length + workbookEof.length;
-  const stream = concat([GLOBALS, boundsheet(offset), sst, workbookEof, sheetBytes]);
+  const sheetRecord = boundsheet(0);
+  const offset = TEMPLATE_HEAD.length + sheetRecord.length + WORKBOOK_TAIL.length + sst.length + workbookEof.length;
+  const stream = concat([TEMPLATE_HEAD, boundsheet(offset), WORKBOOK_TAIL, sst, workbookEof, sheetBytes]);
   return buildCfb(stream);
 }

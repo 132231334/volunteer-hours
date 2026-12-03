@@ -502,6 +502,16 @@ button:disabled {
 .table-tools { margin-bottom: 8px; }
 
 .batch-log { display: grid; gap: 8px; margin-top: 8px; }
+.batch-photo {
+  display: block;
+  max-width: 240px;
+  max-height: 160px;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+}
+
 .batch-card { border: 1px solid #e6e8eb; border-radius: 4px; padding: 8px 10px; background: #fbfcfb; }
 .batch-lines { max-height: 180px; overflow: auto; margin: 4px 0 8px; }
 .batch-line { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); font-size: 13px; padding: 3px 0; }

@@ -45,6 +45,32 @@ function stamp(records, label, actor) {
   return records.map((record) => ({ ...record, batchId, batchAt, batchBy, batchLabel: label }));
 }
 
+export async function compressPhoto(file) {
+  if (!file || !String(file.type || "").startsWith("image/")) {
+    throw new Error("担保书照片请选图片文件。");
+  }
+  const bitmap = await createImageBitmap(file);
+  const max = 1400;
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+  bitmap.close?.();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+  if (!blob) throw new Error("这张照片没有处理成功，请换一张再试。");
+  if (blob.size > 700 * 1024) throw new Error("这张照片压缩后仍然太大，请换一张较小的。");
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step));
+  }
+  return `data:image/jpeg;base64,${btoa(binary)}`;
+}
+
 function clock(iso) {
   const date = new Date(iso || "");
   if (Number.isNaN(date.getTime())) return "";
@@ -197,6 +223,7 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
         });
       }
       groups.get(id).records.push(record);
+      if (record.batchPhoto) groups.get(id).photo = record.batchPhoto;
     });
     const list = [...groups.values()].sort((left, right) => (right.at || "").localeCompare(left.at || ""));
     list.forEach((group) => {
@@ -230,6 +257,33 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
       });
       head.append(title, drop);
       card.append(head);
+      if (group.photo) {
+        const img = document.createElement("img");
+        img.className = "batch-photo";
+        img.alt = "担保书照片";
+        img.src = group.photo;
+        card.append(img);
+      } else if (group.id) {
+        const photoLabel = document.createElement("label");
+        photoLabel.className = "file";
+        photoLabel.textContent = "补担保书照片";
+        const photoInput = document.createElement("input");
+        photoInput.type = "file";
+        photoInput.accept = "image/*";
+        photoInput.addEventListener("change", async () => {
+          const file = photoInput.files?.[0];
+          photoInput.value = "";
+          if (!file) return;
+          try {
+            const photo = await compressPhoto(file);
+            setBatchPhoto(group.id, photo);
+          } catch (error) {
+            $("ledgerNote").textContent = error.message || "这张照片没有加上。";
+          }
+        });
+        photoLabel.append(photoInput);
+        card.append(photoLabel);
+      }
 
       const lines = document.createElement("div");
       lines.className = "batch-lines";
@@ -403,18 +457,73 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
 
   showRecords(readGuestRecords());
 
-  function rememberRows(rows) {
+  function placePhoto(records, batchId, photo) {
+    if (!batchId) return records;
+    let placed = false;
+    return records.map((record) => {
+      if (record.batchId !== batchId) return record;
+      const next = { ...record };
+      delete next.batchPhoto;
+      if (photo && !placed) {
+        next.batchPhoto = photo;
+        placed = true;
+      }
+      return next;
+    });
+  }
+
+  function setBatchPhoto(batchId, photo) {
+    const next = placePhoto(state.records, batchId, photo);
+    state.records = next;
+    if (!writeLocal()) {
+      state.records = placePhoto(state.records, batchId, "");
+      writeLocal();
+      $("ledgerNote").textContent = "记录还在，但这张担保书照片这台浏览器存不下。";
+      render();
+      return;
+    }
+    persist({ replace: true });
+    $("ledgerNote").textContent = "担保书照片已放在这次导入上，不上传也不影响统计。";
+    render();
+  }
+
+  function rememberRows(rows, options = {}) {
     const converted = fromSheetRows(rows);
     if (!converted.records.length) return "这张表里没有能记入台账的记录，学年统计时还要再补一次。";
-    const merged = mergeRecords(state.records, stamp(converted.records, "下载导入表", getActor?.()));
-    state.records = merged.records;
+    const label = options.label || "下载导入表";
+    const photo = options.photo || "";
+    const stamped = stamp(converted.records, label, getActor?.());
+    const merged = mergeRecords(state.records, stamped);
+    let records = merged.records;
+    let photoNote = "";
+    if (photo) {
+      if (merged.added) {
+        records = placePhoto(records, stamped[0].batchId, photo);
+        photoNote = "担保书照片也放在这一次导入上。";
+      } else {
+        const existing = state.records.find((record) => stamped.some((item) => recordKey(record) === recordKey(item) && record.batchId));
+        if (existing) {
+          records = placePhoto(records, existing.batchId, photo);
+          photoNote = "这张表已经在台账里，担保书照片补在原来那一次导入上。";
+        }
+      }
+    }
+    state.records = records;
     state.source = "file";
     state.clearArmed = false;
-    persist();
+    if (photo && !writeLocal()) {
+      state.records = placePhoto(records, stamped[0].batchId, "");
+      const existing = records.find((record) => record.batchPhoto && stamped.some((item) => record.batchId === item.batchId));
+      if (existing) state.records = placePhoto(state.records, existing.batchId, "");
+      writeLocal();
+      photoNote = "记录已经记下，但这张担保书照片太大，这台浏览器没有存下。";
+    }
+    persist(photo ? { replace: true } : undefined);
     render();
-    if (!merged.added) return "这张表学年台账里已经有了，没有重复记。";
+    if (!merged.added && !photoNote) return "这张表学年台账里已经有了，没有重复记。";
+    if (!merged.added) return photoNote;
     const skipped = converted.skipped ? `，另有 ${converted.skipped} 行因编号或时长不合格没有记入` : "";
-    return `已记入学年台账 ${merged.added} 条${skipped}。${cloudNote?.() || "之后在这台浏览器里统计，不用再上传这张表。"}`;
+    return `已记入学年台账 ${merged.added} 条${skipped}。${photoNote}${cloudNote?.() || "之后在这台浏览器里统计，不用再上传这张表。"}`;
   }
 
   function replaceFromCloud(records) {
@@ -433,6 +542,7 @@ export function bindLedger({ getReviewRows, onPersist, cloudNote, getActor }) {
 
   return {
     rememberRows,
+    compressPhoto,
     getRecords: () => (state.source === "file" ? state.records : []),
     replaceFromCloud,
     setOffice,

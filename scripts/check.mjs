@@ -178,11 +178,19 @@ const verify = spawnSync(
 import xlrd
 from docx import Document
 p = r"${xlsPath.replace(/\\/g, "\\\\")}"
-sh = xlrd.open_workbook(p).sheet_by_index(0)
+book = xlrd.open_workbook(p, formatting_info=True)
+sh = book.sheet_by_index(0)
 assert sh.nrows == 138, sh.nrows
 assert "志愿者荣誉时数导入模板" in str(sh.cell_value(0,0))
+assert (0, 1, 0, 5) in sh.merged_cells and (1, 2, 0, 5) in sh.merged_cells
+note = book.font_list[book.xf_list[sh.cell_xf_index(1, 0)].font_index]
+assert book.colour_map[note.colour_index][0] > 180
+head = book.xf_list[sh.cell_xf_index(2, 0)]
+assert head.background.pattern_colour_index == 48
+assert sh.colinfo_map[4].width > 20000
 assert sh.cell_value(2,1).startswith("姓名")
 assert sh.cell_value(3,1) == "黎悦"
+assert sh.cell_type(3, 2) == xlrd.XL_CELL_TEXT
 assert str(sh.cell_value(3,2)).replace(".0","") == "411521001117627294"
 assert abs(float(sh.cell_value(3,3)) - 131) < 1e-6
 assert "春季学期" in str(sh.cell_value(3,4))
